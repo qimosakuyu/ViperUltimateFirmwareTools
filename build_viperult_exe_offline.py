@@ -1,0 +1,241 @@
+"""Offline builder for Viper Ultimate (007B/007A, v1.07.00_r1) Unlock & Rollback single-file EXEs.
+Rebuilds DeviceUpdater.resources via .NET ResourceReader/ResourceWriter and wraps the unpacked
+official updater tree + patched resources in an auditable ZIP-SFX launcher (no hardware touched).
+"""
+import hashlib, os, shutil, struct, subprocess, tempfile, zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+UNPACK_DIR = os.path.join(os.path.dirname(HERE), "viperult_unpack")
+ORIG_RES = os.path.join(UNPACK_DIR, "DeviceUpdater.resources")
+THUMB_PATH = os.path.join(HERE, "hook_0b86_viperult.thumb")
+DESK = r"C:\Users\Administrator\Desktop"
+W64_GCC = r"D:\达妮娅工作区\tmp\_tcc_build\w64devkit\bin\gcc.exe"
+
+BASE = 0x00026000
+OVERLAY_ADDR = 0x00041080
+OVERLAY_ENTRY = 0x00041080
+REPLAY_ENTRY = 0x000411A8
+BL_0B_SITE = 0x000385A2
+TAIL_B_SITE = 0x0003B1CC
+VER_ADDR = 0x0003EB36
+
+SFX_STUB_C = r'''
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+#include <stdio.h>
+
+int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
+    (void)hInst; (void)hPrev; (void)lpCmd; (void)nShow;
+    wchar_t self[MAX_PATH], tmp[MAX_PATH], dir[MAX_PATH], cmd[1024], exe[MAX_PATH];
+    if (!GetModuleFileNameW(NULL, self, MAX_PATH)) return 1;
+    if (!GetTempPathW(MAX_PATH, tmp)) return 2;
+    _snwprintf(dir, MAX_PATH, L"%sRazerViperUlt_%lu", tmp, (unsigned long)GetCurrentProcessId());
+    CreateDirectoryW(dir, NULL);
+
+    /* Extract appended ZIP using Windows built-in tar.exe */
+    _snwprintf(cmd, 1024, L"tar.exe -xf \"%s\" -C \"%s\"", self, dir);
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi = { 0 };
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir, &si, &pi)) {
+        MessageBoxW(NULL, L"Failed to extract updater package.", L"Viper Ultimate Updater", MB_ICONERROR);
+        return 3;
+    }
+    WaitForSingleObject(pi.hProcess, 60000);
+    DWORD ec = 1;
+    GetExitCodeProcess(pi.hProcess, &ec);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    if (ec != 0) {
+        MessageBoxW(NULL, L"Package extraction returned an error.", L"Viper Ultimate Updater", MB_ICONERROR);
+        return 4;
+    }
+
+    _snwprintf(exe, MAX_PATH, L"%s\\ViperUltimateFWU.exe", dir);
+    SHELLEXECUTEINFOW sei = { sizeof(sei) };
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.lpVerb = L"open";
+    sei.lpFile = exe;
+    sei.lpDirectory = dir;
+    sei.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&sei)) {
+        MessageBoxW(NULL, L"Failed to launch ViperUltimateFWU.exe.", L"Viper Ultimate Updater", MB_ICONERROR);
+        return 5;
+    }
+    if (sei.hProcess) {
+        WaitForSingleObject(sei.hProcess, INFINITE);
+        CloseHandle(sei.hProcess);
+    }
+    return 0;
+}
+'''
+
+def encode_branch(src, dst, is_bl):
+    off = dst - (src + 4)
+    assert -(1 << 24) <= off < (1 << 24) and (off & 1) == 0
+    s = (off >> 24) & 1
+    i1 = (off >> 23) & 1
+    i2 = (off >> 22) & 1
+    j1 = (1 - i1) ^ s
+    j2 = (1 - i2) ^ s
+    imm10 = (off >> 12) & 0x3FF
+    imm11 = (off >> 1) & 0x7FF
+    hw1 = 0xF000 | (s << 10) | imm10
+    hw2 = (0xD000 if is_bl else 0x9000) | (j1 << 13) | (j2 << 11) | imm11
+    return struct.pack("<HH", hw1, hw2)
+
+def ihex_rec(rectype, addr, payload):
+    rec = bytes([len(payload), (addr >> 8) & 0xFF, addr & 0xFF, rectype]) + payload
+    ck = (-sum(rec)) & 0xFF
+    return ":" + (rec + bytes([ck])).hex().upper()
+
+def build_patched_dev2_lines(bin_data):
+    """Encode full Dev2 binary (0x26000..end) as Intel HEX lines matching official format."""
+    lines = []
+    cur_ext = -1
+    for off in range(0, len(bin_data), 16):
+        addr = BASE + off
+        ext = addr >> 16
+        if ext != cur_ext:
+            lines.append(ihex_rec(4, 0, struct.pack(">H", ext)))
+            cur_ext = ext
+        chunk = bin_data[off : off + 16]
+        lines.append(ihex_rec(0, addr & 0xFFFF, chunk))
+    lines.append(":040000050002620192")
+    lines.append(":00000001FF")
+    return lines
+
+def rebuild_resources(orig_res, out_res, new_ver, new_dev2_lines=None):
+    """Use .NET System.Resources.ResourceReader/ResourceWriter to rebuild DeviceUpdater.resources cleanly."""
+    lines_file = out_res + ".dev2lines.txt"
+    if new_dev2_lines is not None:
+        with open(lines_file, "w", encoding="utf-8") as f:
+            for ln in new_dev2_lines:
+                f.write(ln + "\n")
+    ps = f'''
+$rr = New-Object System.Resources.ResourceReader("{orig_res}")
+$rw = New-Object System.Resources.ResourceWriter("{out_res}")
+$e = $rr.GetEnumerator()
+$replaceLines = { "$true" if new_dev2_lines is not None else "$false" }
+while ($e.MoveNext()) {{
+    $k = [string]$e.Key
+    $v = $e.Value
+    if ($replaceLines -and $k.StartsWith("Dev2FWLine")) {{ continue }}
+    if ($k -eq "DevFWVer2") {{ $v = "{new_ver}" }}
+    $rw.AddResource($k, $v)
+}}
+$rr.Close()
+if ($replaceLines) {{
+    $idx = 0
+    foreach ($ln in (Get-Content "{lines_file}")) {{
+        $rw.AddResource("Dev2FWLine$idx", $ln)
+        $idx++
+    }}
+    $rw.AddResource("Dev2FWLineNum", [int]$idx)
+}}
+$rw.Generate()
+$rw.Close()
+'''
+    subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], check=True)
+    if os.path.exists(lines_file):
+        os.remove(lines_file)
+
+def compile_stub(stub_exe):
+    stub_c = os.path.join(HERE, "sfx_stub.c")
+    with open(stub_c, "w", encoding="utf-8") as f:
+        f.write(SFX_STUB_C)
+    subprocess.run([W64_GCC, "-Os", "-s", "-mwindows", "-Wall", "-Wextra", stub_c, "-o", stub_exe, "-lshell32"], check=True)
+
+def build_sfx_exe(stub_bytes, res_path, out_exe):
+    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
+        zpath = tf.name
+    try:
+        with zipfile.ZipFile(zpath, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for root, _, files in os.walk(UNPACK_DIR):
+                for fn in files:
+                    if fn in ("overlay.rar", "Dev1FWLine.bin", "Dev2FWLine.bin"):
+                        continue
+                    full = os.path.join(root, fn)
+                    rel = os.path.relpath(full, UNPACK_DIR)
+                    if rel == "DeviceUpdater.resources":
+                        zf.write(res_path, rel)
+                    else:
+                        zf.write(full, rel)
+        with open(out_exe, "wb") as out:
+            out.write(stub_bytes)
+            with open(zpath, "rb") as zf_in:
+                shutil.copyfileobj(zf_in, out)
+    finally:
+        if os.path.exists(zpath):
+            os.remove(zpath)
+
+def verify_sfx(exe_path, expected_ver, expect_patched):
+    with zipfile.ZipFile(exe_path, "r") as zf:
+        names = set(zf.namelist())
+        assert "ViperUltimateFWU.exe" in names and "DeviceUpdater.resources" in names
+        assert "zh-CN/ViperUltimateFWU.resources.dll" in names
+        res_bytes = zf.read("DeviceUpdater.resources")
+    with tempfile.NamedTemporaryFile(suffix=".resources", delete=False) as tf:
+        tf.write(res_bytes)
+        rpath = tf.name
+    try:
+        ps = f'''
+$rr = New-Object System.Resources.ResourceReader("{rpath}")
+$d = @{{}}
+$e = $rr.GetEnumerator()
+while ($e.MoveNext()) {{ $d[[string]$e.Key] = $e.Value }}
+$rr.Close()
+$cnt = ($d.Keys | Where-Object {{ $_ -match "^Dev2FWLine\d+$" }}).Count
+Write-Output ("VER=" + $d["DevFWVer2"] + " LINES=" + $cnt + " LINENUM=" + $d["Dev2FWLineNum"])
+'''
+        out = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", ps], text=True).strip()
+        assert f"VER={expected_ver}" in out, f"Version mismatch: {out}"
+        if expect_patched:
+            assert "LINES=6958 LINENUM=6958" in out, f"Expected extended 6958 lines+num: {out}"
+        else:
+            assert "LINES=6923 LINENUM=6923" in out, f"Expected stock 6923 lines+num: {out}"
+        sha = hashlib.sha256(open(exe_path, "rb").read()).hexdigest()
+        print(f"VERIFIED {os.path.basename(exe_path)}: {os.path.getsize(exe_path)} B | {out} | SHA256={sha}")
+        return sha
+    finally:
+        os.remove(rpath)
+
+def main():
+    stub_exe = os.path.join(HERE, "sfx_stub.exe")
+    compile_stub(stub_exe)
+    stub_bytes = open(stub_exe, "rb").read()
+
+    # Build patched Dev2 binary
+    stock_bin = open(os.path.join(UNPACK_DIR, "Dev2FWLine.bin"), "rb").read()
+    overlay = open(THUMB_PATH, "rb").read()
+    patched = bytearray(stock_bin)
+    assert patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] == bytes.fromhex("00f0d1f9")
+    assert patched[TAIL_B_SITE - BASE : TAIL_B_SITE - BASE + 4] == bytes.fromhex("01f042ba")
+    assert patched[VER_ADDR - BASE : VER_ADDR - BASE + 3] == bytes([1, 7, 0])
+    patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] = encode_branch(BL_0B_SITE, OVERLAY_ENTRY, True)
+    patched[TAIL_B_SITE - BASE : TAIL_B_SITE - BASE + 4] = encode_branch(TAIL_B_SITE, REPLAY_ENTRY, False)
+    patched[VER_ADDR - BASE : VER_ADDR - BASE + 3] = bytes([1, 99, 0])  # v1.99.00
+    pad_len = (OVERLAY_ADDR - BASE) - len(patched)
+    assert pad_len >= 0
+    patched.extend(b"\xFF" * pad_len)
+    patched.extend(overlay)
+    dev2_lines = build_patched_dev2_lines(bytes(patched))
+
+    res_unlock = os.path.join(HERE, "DeviceUpdater_Unlock.resources")
+    res_rollback = os.path.join(HERE, "DeviceUpdater_Rollback.resources")
+    rebuild_resources(ORIG_RES, res_unlock, "1.99.00", dev2_lines)
+    rebuild_resources(ORIG_RES, res_rollback, "1.99.01", None)
+
+    out_unlock = os.path.join(DESK, "ViperUltimate_007B007A_Unlock_v1.99.00.exe")
+    out_rollback = os.path.join(DESK, "ViperUltimate_007B007A_Rollback_v1.07.00.exe")
+    build_sfx_exe(stub_bytes, res_unlock, out_unlock)
+    build_sfx_exe(stub_bytes, res_rollback, out_rollback)
+
+    verify_sfx(out_unlock, "1.99.00", True)
+    verify_sfx(out_rollback, "1.99.01", False)
+    print("VIPER_ULTIMATE_EXES_VERIFIED_OK")
+
+if __name__ == "__main__":
+    main()
