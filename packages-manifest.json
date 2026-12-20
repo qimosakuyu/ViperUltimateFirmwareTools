@@ -1,0 +1,37 @@
+{
+  "model": "Razer Viper Ultimate",
+  "pids": {
+    "wired": "007A",
+    "wireless": "007B"
+  },
+  "updated_at": "2026-12-20",
+  "distributed_binaries": false,
+  "physical_flash_verified": false,
+  "policy": "Zero proprietary vendor firmware redistribution; checksums and clean-room tooling only.",
+  "official_input": {
+    "name": "ViperUltimate_007B007A_Mouse_FirmwareUpdater_v1.07.00_r1.exe",
+    "version": "v1.07.00_r1",
+    "bytes": 2576688,
+    "sha256": "8f32726790285db3066f302e8c2616530026f39f785a80f0f3bdbc05b932a3b9"
+  },
+  "packages": [
+    {
+      "role": "unlock",
+      "name": "ViperUltimate_007B007A_Unlock_v1.99.00.exe",
+      "version": "v1.99.00",
+      "bytes": 2573524,
+      "sha256": "5d54cc95d3d9dc98eed1bfdee379d430d48c5ead8542928c98526f2876fb0a47",
+      "physical_flash_verified": false,
+      "notes": "Local unlocked candidate package for PAW3399 (524B combined hook_0b86_viperult + replay, ZIP-SFX launcher; not distributed in this repository)."
+    },
+    {
+      "role": "rollback",
+      "name": "ViperUltimate_007B007A_Rollback_v1.07.00.exe",
+      "version": "v1.07.00",
+      "bytes": 2572641,
+      "sha256": "ac5473ae497b626922082db811c44688f3eed7a1e9d6ba086967a31fd23cfc73",
+      "physical_flash_verified": false,
+      "notes": "Local official-stock rollback package (unmodified stock Dev2 firmware, gate DevFWVer2=1.99.01, ZIP-SFX launcher; not distributed in this repository)."
+    }
+  ]
+}
