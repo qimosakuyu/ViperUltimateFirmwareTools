@@ -26,8 +26,8 @@
 ### 2.3 硬件移动同步 / Motion Sync（`0D:48` bit0，开 / 关）
 - **开了有什么用（ON）**: 传感器采样对齐 1000Hz 轮询节拍，慢速跟枪与横拉轨迹更平滑均匀。
 - **关了有什么用（OFF）**: 传感器自由频率出数，理论极限延迟少约半个轮询周期。
-- **大白话体感（1000Hz 实话实说）**: 毒蝰终极版最高回报率为 **1000Hz**（每 1ms 汇报一次），开启 Motion Sync 理论会增加不超过 **0.5ms** 的确定性相位等待延迟。追求慢速跟枪稳健推荐开，追求极限低延迟或习惯老原生手感建议关。
-- **English**: Locks PAW3399 SPI sampling to the 1000Hz polling clock (`0D:48` bit0), smoothing tracking jitter at the cost of up to ~0.5ms deterministic phase latency.
+- **大白话体感（1000Hz 实话实说）**: 毒蝰终极版最高回报率为 **1000Hz**（每 1ms 汇报一次），开启 Motion Sync 理论平均增加约 **0.5ms** 延迟（最坏不超过 1 个周期即 **1.0ms**）。追求慢速跟枪稳健推荐开，追求极限低延迟或习惯老原生手感建议关。
+- **English**: Locks PAW3399 SPI sampling to the 1000Hz polling clock (`0D:48` bit0), smoothing tracking jitter at the cost of ~0.5ms average (up to ~1.0ms worst-case) phase latency.
 
 ### 2.4 禁用传感器休眠 / Disable Sensor Rest Mode（`00:40` bit7，开 / 关）
 - **开 vs 关**: 开启后阻止传感器进入 Rest 低功耗休眠态，架枪几秒不动再突然拉枪零唤醒延迟；代价是无线续航缩短，建议打排位开、日常关。
