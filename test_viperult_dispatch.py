@@ -1,19 +1,29 @@
 """Offline Unicorn 10/10 verification for Viper Ultimate (007B/007A, v1.07.00_r1 Dev2)."""
-import os, struct, subprocess
+import argparse, os, shutil, struct, subprocess
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
 from unicorn.arm_const import (
     UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC,
 )
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN_PATH = os.path.join(os.path.dirname(HERE), "viperult_unpack", "Dev2FWLine.bin")
+BIN_PATH = os.environ.get("VIPERULT_DEV2_BIN") or os.path.join(HERE, "viperult_unpack", "Dev2FWLine.bin")
 C_PATH = os.path.join(HERE, "hook_0b86_viperult.c")
 ELF_PATH = os.path.join(HERE, "hook_0b86_viperult.elf")
 THUMB_PATH = os.path.join(HERE, "hook_0b86_viperult.thumb")
 
-GCC = r"C:\Users\Administrator\Documents\ChatGPT\达妮娅\L3-r3c-independent\fix3\arm12\bin\arm-none-eabi-gcc.exe"
-OBJCOPY = GCC.replace("arm-none-eabi-gcc.exe", "arm-none-eabi-objcopy.exe")
-NM = GCC.replace("arm-none-eabi-gcc.exe", "arm-none-eabi-nm.exe")
+
+def _resolve_arm_tool(gcc_path: str, suffix: str) -> str:
+    if os.path.isfile(gcc_path):
+        ext = ".exe" if gcc_path.lower().endswith(".exe") else ""
+        cand = os.path.join(os.path.dirname(gcc_path), f"arm-none-eabi-{suffix}{ext}")
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which(f"arm-none-eabi-{suffix}") or f"arm-none-eabi-{suffix}"
+
+
+GCC = os.environ.get("ARM_GCC") or shutil.which("arm-none-eabi-gcc") or "arm-none-eabi-gcc"
+OBJCOPY = _resolve_arm_tool(GCC, "objcopy")
+NM = _resolve_arm_tool(GCC, "nm")
 
 BASE = 0x00026000
 OVERLAY_ADDR = 0x00041080
@@ -223,5 +233,15 @@ def run_sim(blob, ov_addr, rep_addr):
     print("ALL 10/10 VIPER ULTIMATE UNICORN TESTS PASSED")
 
 if __name__ == "__main__":
+    _ap = argparse.ArgumentParser(description="Offline Unicorn verification for Viper Ultimate 0B:86")
+    _ap.add_argument("--bin", dest="dev2_bin", default=None, help="Path to unpacked Dev2FWLine.bin (or set VIPERULT_DEV2_BIN)")
+    _ap.add_argument("--gcc", default=None, help="Path to arm-none-eabi-gcc (or set ARM_GCC)")
+    _args = _ap.parse_args()
+    if _args.dev2_bin:
+        BIN_PATH = _args.dev2_bin
+    if _args.gcc:
+        GCC = _args.gcc
+        OBJCOPY = _resolve_arm_tool(GCC, "objcopy")
+        NM = _resolve_arm_tool(GCC, "nm")
     blob, ov, rep = compile_hook()
     run_sim(blob, ov, rep)

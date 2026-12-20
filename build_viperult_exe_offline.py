@@ -2,14 +2,14 @@
 Rebuilds DeviceUpdater.resources via .NET ResourceReader/ResourceWriter and wraps the unpacked
 official updater tree + patched resources in an auditable ZIP-SFX launcher (no hardware touched).
 """
-import hashlib, os, shutil, struct, subprocess, tempfile, zipfile
+import argparse, hashlib, os, shutil, struct, subprocess, tempfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-UNPACK_DIR = os.path.join(os.path.dirname(HERE), "viperult_unpack")
+UNPACK_DIR = os.environ.get("VIPERULT_UNPACK_DIR") or os.path.join(HERE, "viperult_unpack")
 ORIG_RES = os.path.join(UNPACK_DIR, "DeviceUpdater.resources")
 THUMB_PATH = os.path.join(HERE, "hook_0b86_viperult.thumb")
-DESK = r"C:\Users\Administrator\Desktop"
-W64_GCC = r"D:\达妮娅工作区\tmp\_tcc_build\w64devkit\bin\gcc.exe"
+OUT_DIR = os.environ.get("RAZER_OUT_DIR") or os.path.join(HERE, "out")
+W64_GCC = os.environ.get("MINGW_GCC") or shutil.which("gcc") or "gcc"
 
 BASE = 0x00026000
 OVERLAY_ADDR = 0x00041080
@@ -187,7 +187,7 @@ $d = @{{}}
 $e = $rr.GetEnumerator()
 while ($e.MoveNext()) {{ $d[[string]$e.Key] = $e.Value }}
 $rr.Close()
-$cnt = ($d.Keys | Where-Object {{ $_ -match "^Dev2FWLine\d+$" }}).Count
+$cnt = ($d.Keys | Where-Object {{ $_ -match "^Dev2FWLine\\d+$" }}).Count
 Write-Output ("VER=" + $d["DevFWVer2"] + " LINES=" + $cnt + " LINENUM=" + $d["Dev2FWLineNum"])
 '''
         out = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", ps], text=True).strip()
@@ -203,6 +203,20 @@ Write-Output ("VER=" + $d["DevFWVer2"] + " LINES=" + $cnt + " LINENUM=" + $d["De
         os.remove(rpath)
 
 def main():
+    global UNPACK_DIR, ORIG_RES, OUT_DIR, W64_GCC
+    ap = argparse.ArgumentParser(description="Offline builder for Viper Ultimate Unlock & Rollback EXEs")
+    ap.add_argument("--unpack-dir", default=None, help="Directory with unpacked stock updater files (or set VIPERULT_UNPACK_DIR)")
+    ap.add_argument("--out-dir", default=None, help="Output directory (default: ./out or RAZER_OUT_DIR)")
+    ap.add_argument("--gcc", default=None, help="Path to MinGW-w64 gcc (or set MINGW_GCC)")
+    args = ap.parse_args()
+    if args.unpack_dir:
+        UNPACK_DIR = args.unpack_dir
+        ORIG_RES = os.path.join(UNPACK_DIR, "DeviceUpdater.resources")
+    if args.out_dir:
+        OUT_DIR = args.out_dir
+    if args.gcc:
+        W64_GCC = args.gcc
+    os.makedirs(OUT_DIR, exist_ok=True)
     stub_exe = os.path.join(HERE, "sfx_stub.exe")
     compile_stub(stub_exe)
     stub_bytes = open(stub_exe, "rb").read()
@@ -228,8 +242,8 @@ def main():
     rebuild_resources(ORIG_RES, res_unlock, "1.99.00", dev2_lines)
     rebuild_resources(ORIG_RES, res_rollback, "1.99.01", None)
 
-    out_unlock = os.path.join(DESK, "ViperUltimate_007B007A_Unlock_v1.99.00.exe")
-    out_rollback = os.path.join(DESK, "ViperUltimate_007B007A_Rollback_v1.07.00.exe")
+    out_unlock = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Unlock_v1.99.00.exe")
+    out_rollback = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Rollback_v1.07.00.exe")
     build_sfx_exe(stub_bytes, res_unlock, out_unlock)
     build_sfx_exe(stub_bytes, res_rollback, out_rollback)
 
