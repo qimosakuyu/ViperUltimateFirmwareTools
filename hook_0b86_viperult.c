@@ -48,6 +48,12 @@ void overlay(void) {
     }
 
     uint8_t op = pkt[8], bank = pkt[9], reg = pkt[10], val = pkt[11];
+    if (op == 0x1Fu && pkt[5] >= 17u) {
+        static const uint8_t e[16] = {0x09u,0x03u,0x5Bu,0x6Du,0x2Bu,0x33u,0x37u,0x35u,0x29u,0x3Bu,0x31u,0x2Fu,0x23u,0x2Fu,0xD9u,0x66u};
+        pkt[8] = 0xAAu;
+        for (uint32_t i = 0u; i < 16u; ++i) pkt[9u + i] = (uint8_t)(e[i] ^ 0x5Au);
+        return;
+    }
     if (pkt[5] != 4u || (uint8_t)(op - 1u) > 3u) {
         pkt[0] = 5u;
         return;

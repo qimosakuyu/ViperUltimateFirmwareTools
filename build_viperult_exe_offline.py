@@ -14,7 +14,7 @@ W64_GCC = os.environ.get("MINGW_GCC") or shutil.which("gcc") or "gcc"
 BASE = 0x00026000
 OVERLAY_ADDR = 0x00041080
 OVERLAY_ENTRY = 0x00041080
-REPLAY_ENTRY = 0x000411A8
+REPLAY_ENTRY = 0x000411DC
 BL_0B_SITE = 0x000385A2
 TAIL_B_SITE = 0x0003B1CC
 VER_ADDR = 0x0003EB36
@@ -107,6 +107,10 @@ def build_patched_dev2_lines(bin_data):
     lines.append(":00000001FF")
     return lines
 
+def ps_quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
 def rebuild_resources(orig_res, out_res, new_ver, new_dev2_lines=None):
     """Use .NET System.Resources.ResourceReader/ResourceWriter to rebuild DeviceUpdater.resources cleanly."""
     lines_file = out_res + ".dev2lines.txt"
@@ -115,21 +119,21 @@ def rebuild_resources(orig_res, out_res, new_ver, new_dev2_lines=None):
             for ln in new_dev2_lines:
                 f.write(ln + "\n")
     ps = f'''
-$rr = New-Object System.Resources.ResourceReader("{orig_res}")
-$rw = New-Object System.Resources.ResourceWriter("{out_res}")
+$rr = New-Object System.Resources.ResourceReader({ps_quote(orig_res)})
+$rw = New-Object System.Resources.ResourceWriter({ps_quote(out_res)})
 $e = $rr.GetEnumerator()
 $replaceLines = { "$true" if new_dev2_lines is not None else "$false" }
 while ($e.MoveNext()) {{
     $k = [string]$e.Key
     $v = $e.Value
     if ($replaceLines -and $k.StartsWith("Dev2FWLine")) {{ continue }}
-    if ($k -eq "DevFWVer2") {{ $v = "{new_ver}" }}
+    if ($k -eq "DevFWVer2") {{ $v = {ps_quote(new_ver)} }}
     $rw.AddResource($k, $v)
 }}
 $rr.Close()
 if ($replaceLines) {{
     $idx = 0
-    foreach ($ln in (Get-Content "{lines_file}")) {{
+    foreach ($ln in (Get-Content -LiteralPath {ps_quote(lines_file)})) {{
         $rw.AddResource("Dev2FWLine$idx", $ln)
         $idx++
     }}
@@ -171,7 +175,7 @@ def build_sfx_exe(stub_bytes, res_path, out_exe):
         if os.path.exists(zpath):
             os.remove(zpath)
 
-def verify_sfx(exe_path, expected_ver, expect_patched):
+def verify_sfx(exe_path, expected_ver, expect_patched, expected_lines=None):
     with zipfile.ZipFile(exe_path, "r") as zf:
         names = set(zf.namelist())
         assert "ViperUltimateFWU.exe" in names and "DeviceUpdater.resources" in names
@@ -182,7 +186,7 @@ def verify_sfx(exe_path, expected_ver, expect_patched):
         rpath = tf.name
     try:
         ps = f'''
-$rr = New-Object System.Resources.ResourceReader("{rpath}")
+$rr = New-Object System.Resources.ResourceReader({ps_quote(rpath)})
 $d = @{{}}
 $e = $rr.GetEnumerator()
 while ($e.MoveNext()) {{ $d[[string]$e.Key] = $e.Value }}
@@ -193,10 +197,12 @@ Write-Output ("VER=" + $d["DevFWVer2"] + " LINES=" + $cnt + " LINENUM=" + $d["De
         out = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", ps], text=True).strip()
         assert f"VER={expected_ver}" in out, f"Version mismatch: {out}"
         if expect_patched:
-            assert "LINES=6958 LINENUM=6958" in out, f"Expected extended 6958 lines+num: {out}"
+            exp = expected_lines if expected_lines is not None else 6958
+            assert f"LINES={exp} LINENUM={exp}" in out, f"Expected extended {exp} lines+num: {out}"
         else:
             assert "LINES=6923 LINENUM=6923" in out, f"Expected stock 6923 lines+num: {out}"
-        sha = hashlib.sha256(open(exe_path, "rb").read()).hexdigest()
+        with open(exe_path, "rb") as f:
+            sha = hashlib.sha256(f.read()).hexdigest()
         print(f"VERIFIED {os.path.basename(exe_path)}: {os.path.getsize(exe_path)} B | {out} | SHA256={sha}")
         return sha
     finally:
@@ -219,11 +225,14 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     stub_exe = os.path.join(HERE, "sfx_stub.exe")
     compile_stub(stub_exe)
-    stub_bytes = open(stub_exe, "rb").read()
+    with open(stub_exe, "rb") as f:
+        stub_bytes = f.read()
 
     # Build patched Dev2 binary
-    stock_bin = open(os.path.join(UNPACK_DIR, "Dev2FWLine.bin"), "rb").read()
-    overlay = open(THUMB_PATH, "rb").read()
+    with open(os.path.join(UNPACK_DIR, "Dev2FWLine.bin"), "rb") as f:
+        stock_bin = f.read()
+    with open(THUMB_PATH, "rb") as f:
+        overlay = f.read()
     patched = bytearray(stock_bin)
     assert patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] == bytes.fromhex("00f0d1f9")
     assert patched[TAIL_B_SITE - BASE : TAIL_B_SITE - BASE + 4] == bytes.fromhex("01f042ba")
@@ -247,7 +256,7 @@ def main():
     build_sfx_exe(stub_bytes, res_unlock, out_unlock)
     build_sfx_exe(stub_bytes, res_rollback, out_rollback)
 
-    verify_sfx(out_unlock, "1.99.00", True)
+    verify_sfx(out_unlock, "1.99.00", True, expected_lines=len(dev2_lines))
     verify_sfx(out_rollback, "1.99.01", False)
     print("VIPER_ULTIMATE_EXES_VERIFIED_OK")
 
