@@ -18,6 +18,8 @@ REPLAY_ENTRY = 0x000411DC
 BL_0B_SITE = 0x000385A2
 TAIL_B_SITE = 0x0003B1CC
 VER_ADDR = 0x0003EB36
+EXPECTED_THUMB_SHA256 = "8b988525d5e278e25c2226981bd82c54090f3ac5bad155e0194c86c657916374"
+EXPECTED_REPLAY_PROLOGUE = bytes.fromhex("70b5")
 
 SFX_STUB_C = r'''
 #define WIN32_LEAN_AND_MEAN
@@ -27,33 +29,48 @@ SFX_STUB_C = r'''
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     (void)hInst; (void)hPrev; (void)lpCmd; (void)nShow;
-    wchar_t self[MAX_PATH], tmp[MAX_PATH], dir[MAX_PATH], cmd[1024], exe[MAX_PATH];
-    if (!GetModuleFileNameW(NULL, self, MAX_PATH)) return 1;
-    if (!GetTempPathW(MAX_PATH, tmp)) return 2;
-    _snwprintf(dir, MAX_PATH, L"%sRazerViperUlt_%lu", tmp, (unsigned long)GetCurrentProcessId());
-    CreateDirectoryW(dir, NULL);
+    wchar_t self[MAX_PATH], tmp[MAX_PATH], dir[MAX_PATH], sysdir[MAX_PATH], tar_exe[MAX_PATH], cmd[1024], exe[MAX_PATH];
+    DWORD n_self = GetModuleFileNameW(NULL, self, MAX_PATH);
+    if (!n_self || n_self >= MAX_PATH) return 1;
+    DWORD n_tmp = GetTempPathW(MAX_PATH, tmp);
+    if (!n_tmp || n_tmp >= MAX_PATH) return 2;
+    int n_dir = _snwprintf(dir, MAX_PATH, L"%sRazerViperUlt_%lu", tmp, (unsigned long)GetCurrentProcessId());
+    if (n_dir < 0 || n_dir >= MAX_PATH) return 2;
+    dir[n_dir] = L'\0';
+    if (!CreateDirectoryW(dir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) return 2;
 
-    /* Extract appended ZIP using Windows built-in tar.exe */
-    _snwprintf(cmd, 1024, L"tar.exe -xf \"%s\" -C \"%s\"", self, dir);
+    /* Extract appended ZIP using Windows System32 tar.exe (avoid PATH hijacking) */
+    UINT n_sys = GetSystemDirectoryW(sysdir, MAX_PATH);
+    if (!n_sys || n_sys >= MAX_PATH) return 3;
+    int n_tar = _snwprintf(tar_exe, MAX_PATH, L"%s\\tar.exe", sysdir);
+    if (n_tar < 0 || n_tar >= MAX_PATH) return 3;
+    tar_exe[n_tar] = L'\0';
+    int n_cmd = _snwprintf(cmd, 1024, L"\"%s\" -xf \"%s\" -C \"%s\"", tar_exe, self, dir);
+    if (n_cmd < 0 || n_cmd >= 1024) return 3;
+    cmd[n_cmd] = L'\0';
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = { 0 };
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
-    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir, &si, &pi)) {
+    if (!CreateProcessW(tar_exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir, &si, &pi)) {
         MessageBoxW(NULL, L"Failed to extract updater package.", L"Viper Ultimate Updater", MB_ICONERROR);
         return 3;
     }
-    WaitForSingleObject(pi.hProcess, 60000);
+    DWORD wres = WaitForSingleObject(pi.hProcess, 60000);
     DWORD ec = 1;
-    GetExitCodeProcess(pi.hProcess, &ec);
+    if (wres == WAIT_OBJECT_0) {
+        GetExitCodeProcess(pi.hProcess, &ec);
+    }
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
-    if (ec != 0) {
+    if (wres != WAIT_OBJECT_0 || ec != 0) {
         MessageBoxW(NULL, L"Package extraction returned an error.", L"Viper Ultimate Updater", MB_ICONERROR);
         return 4;
     }
 
-    _snwprintf(exe, MAX_PATH, L"%s\\ViperUltimateFWU.exe", dir);
+    int n_exe = _snwprintf(exe, MAX_PATH, L"%s\\ViperUltimateFWU.exe", dir);
+    if (n_exe < 0 || n_exe >= MAX_PATH) return 5;
+    exe[n_exe] = L'\0';
     SHELLEXECUTEINFOW sei = { sizeof(sei) };
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
     sei.lpVerb = L"open";
@@ -167,16 +184,25 @@ def build_sfx_exe(stub_bytes, res_path, out_exe):
                         zf.write(res_path, rel)
                     else:
                         zf.write(full, rel)
-        with open(out_exe, "wb") as out:
-            out.write(stub_bytes)
-            with open(zpath, "rb") as zf_in:
-                shutil.copyfileobj(zf_in, out)
+        tmp_exe = f"{out_exe}.{os.getpid()}.tmp"
+        try:
+            with open(tmp_exe, "wb") as out:
+                out.write(stub_bytes)
+                with open(zpath, "rb") as zf_in:
+                    shutil.copyfileobj(zf_in, out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp_exe, out_exe)
+        finally:
+            if os.path.exists(tmp_exe):
+                os.remove(tmp_exe)
     finally:
         if os.path.exists(zpath):
             os.remove(zpath)
 
 def verify_sfx(exe_path, expected_ver, expect_patched, expected_lines=None):
     with zipfile.ZipFile(exe_path, "r") as zf:
+        assert zf.testzip() is None, "ZIP CRC verification failed"
         names = set(zf.namelist())
         assert "ViperUltimateFWU.exe" in names and "DeviceUpdater.resources" in names
         assert "zh-CN/ViperUltimateFWU.resources.dll" in names
@@ -222,6 +248,7 @@ def main():
         OUT_DIR = args.out_dir
     if args.gcc:
         W64_GCC = args.gcc
+    assert os.path.abspath(OUT_DIR) != os.path.abspath(UNPACK_DIR), "Refusing to overlap OUT_DIR with UNPACK_DIR"
     os.makedirs(OUT_DIR, exist_ok=True)
     stub_exe = os.path.join(HERE, "sfx_stub.exe")
     compile_stub(stub_exe)
@@ -233,6 +260,8 @@ def main():
         stock_bin = f.read()
     with open(THUMB_PATH, "rb") as f:
         overlay = f.read()
+    assert hashlib.sha256(overlay).hexdigest().lower() == EXPECTED_THUMB_SHA256, "hook_0b86_viperult.thumb SHA-256 mismatch"
+    assert overlay[REPLAY_ENTRY - OVERLAY_ADDR : REPLAY_ENTRY - OVERLAY_ADDR + 2] == EXPECTED_REPLAY_PROLOGUE, "REPLAY_ENTRY prologue mismatch"
     patched = bytearray(stock_bin)
     assert patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] == bytes.fromhex("00f0d1f9")
     assert patched[TAIL_B_SITE - BASE : TAIL_B_SITE - BASE + 4] == bytes.fromhex("01f042ba")
