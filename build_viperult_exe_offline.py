@@ -14,12 +14,14 @@ W64_GCC = os.environ.get("MINGW_GCC") or shutil.which("gcc") or "gcc"
 BASE = 0x00026000
 OVERLAY_ADDR = 0x00041080
 OVERLAY_ENTRY = 0x00041080
-REPLAY_ENTRY = 0x000411DC
+REPLAY_ENTRY = 0x000411D8
 BL_0B_SITE = 0x000385A2
 TAIL_B_SITE = 0x0003B1CC
 VER_ADDR = 0x0003EB36
-EXPECTED_THUMB_SHA256 = "8b988525d5e278e25c2226981bd82c54090f3ac5bad155e0194c86c657916374"
+EXPECTED_THUMB_SHA256 = "8def0a107945bee806793c9178c4d6a57007dfd91ff664f5cc35358b12058ad3"
 EXPECTED_REPLAY_PROLOGUE = bytes.fromhex("70b5")
+OFFICIAL_FILENAME = "ViperUltimate_007B007A_Mouse_FirmwareUpdater_v1.07.00_r1.exe"
+EXPECTED_OFFICIAL_SHA256 = "8f32726790285db3066f302e8c2616530026f39f785a80f0f3bdbc05b932a3b9"
 
 SFX_STUB_C = r'''
 #define WIN32_LEAN_AND_MEAN
@@ -221,7 +223,7 @@ $cnt = ($d.Keys | Where-Object {{ $_ -match "^Dev2FWLine\\d+$" }}).Count
 Write-Output ("VER=" + $d["DevFWVer2"] + " LINES=" + $cnt + " LINENUM=" + $d["Dev2FWLineNum"])
 '''
         out = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", ps], text=True).strip()
-        assert f"VER={expected_ver}" in out, f"Version mismatch: {out}"
+        assert f"VER={expected_ver}" in out.split(), f"Version mismatch: {out}"
         if expect_patched:
             exp = expected_lines if expected_lines is not None else 6958
             assert f"LINES={exp} LINENUM={exp}" in out, f"Expected extended {exp} lines+num: {out}"
@@ -240,6 +242,7 @@ def main():
     ap.add_argument("--unpack-dir", default=None, help="Directory with unpacked stock updater files (or set VIPERULT_UNPACK_DIR)")
     ap.add_argument("--out-dir", default=None, help="Output directory (default: ./out or RAZER_OUT_DIR)")
     ap.add_argument("--gcc", default=None, help="Path to MinGW-w64 gcc (or set MINGW_GCC)")
+    ap.add_argument("--official", default=None, help="Path to official stock updater EXE (or set VIPERULT_STOCK)")
     args = ap.parse_args()
     if args.unpack_dir:
         UNPACK_DIR = args.unpack_dir
@@ -248,6 +251,11 @@ def main():
         OUT_DIR = args.out_dir
     if args.gcc:
         W64_GCC = args.gcc
+    official_exe = args.official or os.environ.get("VIPERULT_STOCK") or os.path.join(HERE, OFFICIAL_FILENAME)
+    assert os.path.isfile(official_exe), f"Missing official stock EXE: {official_exe} (pass --official or set VIPERULT_STOCK)"
+    with open(official_exe, "rb") as f:
+        got_official_sha = hashlib.sha256(f.read()).hexdigest().lower()
+    assert got_official_sha == EXPECTED_OFFICIAL_SHA256, f"Official EXE SHA-256 mismatch: got {got_official_sha}, expected {EXPECTED_OFFICIAL_SHA256}"
     assert os.path.abspath(OUT_DIR) != os.path.abspath(UNPACK_DIR), "Refusing to overlap OUT_DIR with UNPACK_DIR"
     os.makedirs(OUT_DIR, exist_ok=True)
     stub_exe = os.path.join(HERE, "sfx_stub.exe")
@@ -278,7 +286,7 @@ def main():
     res_unlock = os.path.join(HERE, "DeviceUpdater_Unlock.resources")
     res_rollback = os.path.join(HERE, "DeviceUpdater_Rollback.resources")
     rebuild_resources(ORIG_RES, res_unlock, "1.99.00", dev2_lines)
-    rebuild_resources(ORIG_RES, res_rollback, "1.99.01", None)
+    rebuild_resources(ORIG_RES, res_rollback, "9.99.99", None)
 
     out_unlock = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Unlock_v1.99.00.exe")
     out_rollback = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Rollback_v1.07.00.exe")
@@ -286,7 +294,7 @@ def main():
     build_sfx_exe(stub_bytes, res_rollback, out_rollback)
 
     verify_sfx(out_unlock, "1.99.00", True, expected_lines=len(dev2_lines))
-    verify_sfx(out_rollback, "1.99.01", False)
+    verify_sfx(out_rollback, "9.99.99", False)
     print("VIPER_ULTIMATE_EXES_VERIFIED_OK")
 
 if __name__ == "__main__":
