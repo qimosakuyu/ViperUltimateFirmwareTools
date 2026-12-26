@@ -280,7 +280,7 @@ def main():
 $rr = New-Object System.Resources.ResourceReader({ps_quote(ORIG_RES)})
 $d = @{{}}
 $e = $rr.GetEnumerator()
-while ($e.MoveNext()) {{ $k = [string]$e.Key; if ($k -match "^Dev2FWLine(\d+)$") {{ $d[[int]$Matches[1]] = [string]$e.Value }} }}
+while ($e.MoveNext()) {{ $k = [string]$e.Key; if ($k -match "^Dev2FWLine(\\d+)$") {{ $d[[int]$Matches[1]] = [string]$e.Value }} }}
 $rr.Close()
 foreach ($idx in ($d.Keys | Sort-Object)) {{ Write-Output $d[$idx] }}
 """
