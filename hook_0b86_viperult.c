@@ -91,6 +91,10 @@ void overlay(void) {
             return;
         }
         uint8_t rb = spi_op(bank, reg, val, 0u);
+        if (rb != val) {
+            pkt[0] = 3u; pkt[8] = 0xDDu;
+            return;
+        }
         ram[3u + slot] = key | (uint32_t)val;
         if (slot == cnt) ram[2] = cnt + 1u;
         __asm__ volatile("" ::: "memory");
