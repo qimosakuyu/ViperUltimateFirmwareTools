@@ -33,11 +33,11 @@
 
 ## 离线复现与校验（3 步本地合成） / 3-Step Offline Build
 
-- **前置环境**：Windows + Python 3.10+ + 7-Zip / WinRAR（用于解压官方 WinRAR5 自解压包）+ MinGW-w64 `gcc`（可选传 `--gcc` 或设环境变量 `MINGW_GCC`）。
+- **前置环境**：Windows + Python 3.10+ + 7-Zip / WinRAR（用于解压官方 WinRAR5 自解压包）+ MinGW-w64 `gcc` 或 `zig`（自动回退 `zig cc`，可选传 `--gcc` 或设环境变量 `MINGW_GCC`）。
 - **步骤 1（自备官方原版）**：前往[雷蛇官方支持页](https://mysupport.razer.com)搜索并下载 `Viper Ultimate` 官方原版升级器 `v1.07.00_r1`，用 7-Zip / WinRAR 右键解压到一个目录（例如 `.\stock_unpacked`）。
 - **步骤 2（本地合成解锁包与回滚包）**：
 ```powershell
-python build_viperult_exe_offline.py --unpack-dir ".\stock_unpacked" --out-dir ".\out"
+python build_viperult_exe_offline.py --official ".\ViperUltimate_007B007A_Mouse_FirmwareUpdater_v1.07.00_r1.exe" --unpack-dir ".\stock_unpacked" --out-dir ".\out"
 # （可选）运行离线 Unicorn 仿真测试（需先 pip install unicorn）：
 python test_viperult_dispatch.py
 ```
@@ -49,9 +49,9 @@ Get-FileHash ".\out\*.exe" -Algorithm SHA256
 ## 产物校验和（SHA-256）
 
 - 解锁包：ViperUltimate_007B007A_Unlock_v1.99.00.exe
-  SHA-256: 5d54cc95d3d9dc98eed1bfdee379d430d48c5ead8542928c98526f2876fb0a47
+  SHA-256: 67bd219d9851e77b4a88a7a13609eeb11ac96319bba10c05318358bebf6cb1aa
 - 回滚包：ViperUltimate_007B007A_Rollback_v1.07.00.exe
-  SHA-256: ac5473ae497b626922082db811c44688f3eed7a1e9d6ba086967a31fd23cfc73
+  SHA-256: c30acade9faff52ddcb04b7c5927e6af26f7688203eb434454805475ecd607b3
 
 本仓库仅包含开源补丁源码、仿真测试与离线构建脚本，不包含官方原版升级程序二进制。
 

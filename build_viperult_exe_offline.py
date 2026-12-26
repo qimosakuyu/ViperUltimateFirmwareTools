@@ -169,7 +169,12 @@ def compile_stub(stub_exe):
     stub_c = os.path.join(HERE, "sfx_stub.c")
     with open(stub_c, "w", encoding="utf-8") as f:
         f.write(SFX_STUB_C)
-    subprocess.run([W64_GCC, "-Os", "-s", "-mwindows", "-Wall", "-Wextra", stub_c, "-o", stub_exe, "-lshell32"], check=True)
+    if shutil.which(W64_GCC):
+        subprocess.run([W64_GCC, "-Os", "-s", "-mwindows", "-Wall", "-Wextra", stub_c, "-o", stub_exe, "-lshell32"], check=True)
+    elif shutil.which("zig"):
+        subprocess.run(["zig", "cc", "-target", "x86_64-windows-gnu", "-Os", "-s", "-Wl,--subsystem,windows", "-Wall", "-Wextra", stub_c, "-o", stub_exe, "-lshell32"], check=True)
+    else:
+        raise FileNotFoundError(f"Neither {W64_GCC} nor zig found in PATH to compile SFX launcher stub")
 
 def build_sfx_exe(stub_bytes, res_path, out_exe):
     with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
@@ -252,10 +257,12 @@ def main():
     if args.gcc:
         W64_GCC = args.gcc
     official_exe = args.official or os.environ.get("VIPERULT_STOCK") or os.path.join(HERE, OFFICIAL_FILENAME)
-    assert os.path.isfile(official_exe), f"Missing official stock EXE: {official_exe} (pass --official or set VIPERULT_STOCK)"
+    if not (os.path.isfile(official_exe)):
+        raise RuntimeError(f"Missing official stock EXE: {official_exe} (pass --official or set VIPERULT_STOCK)")
     with open(official_exe, "rb") as f:
         got_official_sha = hashlib.sha256(f.read()).hexdigest().lower()
-    assert got_official_sha == EXPECTED_OFFICIAL_SHA256, f"Official EXE SHA-256 mismatch: got {got_official_sha}, expected {EXPECTED_OFFICIAL_SHA256}"
+    if not (got_official_sha == EXPECTED_OFFICIAL_SHA256):
+        raise RuntimeError(f"Official EXE SHA-256 mismatch: got {got_official_sha}, expected {EXPECTED_OFFICIAL_SHA256}")
     assert os.path.abspath(OUT_DIR) != os.path.abspath(UNPACK_DIR), "Refusing to overlap OUT_DIR with UNPACK_DIR"
     os.makedirs(OUT_DIR, exist_ok=True)
     stub_exe = os.path.join(HERE, "sfx_stub.exe")
@@ -263,12 +270,41 @@ def main():
     with open(stub_exe, "rb") as f:
         stub_bytes = f.read()
 
-    # Build patched Dev2 binary
-    with open(os.path.join(UNPACK_DIR, "Dev2FWLine.bin"), "rb") as f:
-        stock_bin = f.read()
+    # Build patched Dev2 binary (prefer Dev2FWLine.bin, else decode Dev2FWLine* from DeviceUpdater.resources)
+    dev2_bin_path = os.path.join(UNPACK_DIR, "Dev2FWLine.bin")
+    if os.path.isfile(dev2_bin_path):
+        with open(dev2_bin_path, "rb") as f:
+            stock_bin = f.read()
+    else:
+        ps_dump = f"""
+$rr = New-Object System.Resources.ResourceReader({ps_quote(ORIG_RES)})
+$d = @{{}}
+$e = $rr.GetEnumerator()
+while ($e.MoveNext()) {{ $k = [string]$e.Key; if ($k -match "^Dev2FWLine(\d+)$") {{ $d[[int]$Matches[1]] = [string]$e.Value }} }}
+$rr.Close()
+foreach ($idx in ($d.Keys | Sort-Object)) {{ Write-Output $d[$idx] }}
+"""
+        ihex_lines = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", ps_dump], text=True).splitlines()
+        segs, hi = {}, 0
+        for ln in ihex_lines:
+            ln = ln.strip()
+            if not ln.startswith(":"): continue
+            raw = bytes.fromhex(ln[1:])
+            cnt, addr, rtype = raw[0], (raw[1] << 8) | raw[2], raw[3]
+            if rtype == 4: hi = (raw[4] << 8) | raw[5]
+            elif rtype == 0:
+                va = (hi << 16) | addr
+                for i, b in enumerate(raw[4:4 + cnt]): segs[va + i] = b
+        if not segs or min(segs) != BASE:
+            raise RuntimeError(f"Failed to decode Dev2FWLine from {ORIG_RES}")
+        hi_end = max(segs) + 1
+        buf = bytearray([0xFF] * (hi_end - BASE))
+        for va, b in segs.items(): buf[va - BASE] = b
+        stock_bin = bytes(buf)
     with open(THUMB_PATH, "rb") as f:
         overlay = f.read()
-    assert hashlib.sha256(overlay).hexdigest().lower() == EXPECTED_THUMB_SHA256, "hook_0b86_viperult.thumb SHA-256 mismatch"
+    if not (hashlib.sha256(overlay).hexdigest().lower() == EXPECTED_THUMB_SHA256):
+        raise RuntimeError("hook_0b86_viperult.thumb SHA-256 mismatch")
     assert overlay[REPLAY_ENTRY - OVERLAY_ADDR : REPLAY_ENTRY - OVERLAY_ADDR + 2] == EXPECTED_REPLAY_PROLOGUE, "REPLAY_ENTRY prologue mismatch"
     patched = bytearray(stock_bin)
     assert patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] == bytes.fromhex("00f0d1f9")
