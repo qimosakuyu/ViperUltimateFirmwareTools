@@ -22,7 +22,7 @@
       "bytes": 2573524,
       "sha256": "5d54cc95d3d9dc98eed1bfdee379d430d48c5ead8542928c98526f2876fb0a47",
       "physical_flash_verified": false,
-      "notes": "Local unlocked candidate package for PAW3399 (560B combined hook_0b86_viperult + replay, ZIP-SFX launcher; not distributed in this repository)."
+      "notes": "Local unlocked candidate package for PAW3399 (580B combined hook_0b86_viperult + replay, ZIP-SFX launcher; not distributed in this repository)."
     },
     {
       "role": "rollback",
