@@ -55,7 +55,7 @@ void overlay(void) {
         for (uint32_t i = 0u; i < 16u; ++i) pkt[9u + i] = (uint8_t)(e[i] ^ 0x5Au);
         return;
     }
-    if (pkt[5] != 4u || (uint8_t)(op - 1u) > 3u) {
+    if (pkt[5] != 4u || op < 1u || op > 4u) {
         pkt[0] = 5u;
         return;
     }

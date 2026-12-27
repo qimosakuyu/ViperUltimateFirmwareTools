@@ -269,6 +269,12 @@ def main():
     compile_stub(stub_exe)
     with open(stub_exe, "rb") as f:
         stub_bytes = f.read()
+    # PE offset validation for the compiled SFX launcher stub
+    if len(stub_bytes) < 0x40 or stub_bytes[:2] != b"MZ":
+        raise RuntimeError("SFX stub is not a valid MZ/PE executable")
+    e_lfanew = struct.unpack_from("<I", stub_bytes, 0x3C)[0]
+    if e_lfanew <= 0 or e_lfanew + 4 > len(stub_bytes) or stub_bytes[e_lfanew : e_lfanew + 4] != b"PE\x00\x00":
+        raise RuntimeError(f"SFX stub PE header offset out of range or invalid: 0x{e_lfanew:X}")
 
     # Build patched Dev2 binary (prefer Dev2FWLine.bin, else decode Dev2FWLine* from DeviceUpdater.resources)
     dev2_bin_path = os.path.join(UNPACK_DIR, "Dev2FWLine.bin")
@@ -286,18 +292,38 @@ foreach ($idx in ($d.Keys | Sort-Object)) {{ Write-Output $d[$idx] }}
 """
         ihex_lines = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", ps_dump], text=True).splitlines()
         segs, hi = {}, 0
-        for ln in ihex_lines:
+        for line_no, ln in enumerate(ihex_lines, 1):
             ln = ln.strip()
             if not ln.startswith(":"): continue
-            raw = bytes.fromhex(ln[1:])
+            try:
+                raw = bytes.fromhex(ln[1:])
+            except ValueError:
+                raise RuntimeError(f"Malformed IHEX hex at line {line_no}")
+            if len(raw) < 5 or len(raw) != 5 + raw[0]:
+                raise RuntimeError(f"Malformed IHEX record length at line {line_no}")
+            if (sum(raw) & 0xFF) != 0:
+                raise RuntimeError(f"IHEX checksum mismatch at line {line_no}")
             cnt, addr, rtype = raw[0], (raw[1] << 8) | raw[2], raw[3]
-            if rtype == 4: hi = (raw[4] << 8) | raw[5]
+            if rtype == 4:
+                if cnt != 2:
+                    raise RuntimeError(f"Malformed IHEX ext-lin-addr record at line {line_no}")
+                hi = (raw[4] << 8) | raw[5]
+            elif rtype == 5:
+                # Intel HEX type 5 = 32-bit start linear address; legal trailer in official resources.
+                if cnt != 4:
+                    raise RuntimeError(f"Malformed IHEX start-linear-addr record at line {line_no}")
+            elif rtype == 1:
+                break  # EOF record
             elif rtype == 0:
                 va = (hi << 16) | addr
                 for i, b in enumerate(raw[4:4 + cnt]): segs[va + i] = b
+            else:
+                raise RuntimeError(f"Unsupported IHEX record type {rtype} at line {line_no}")
         if not segs or min(segs) != BASE:
             raise RuntimeError(f"Failed to decode Dev2FWLine from {ORIG_RES}")
         hi_end = max(segs) + 1
+        if len(segs) != (hi_end - min(segs)):
+            raise RuntimeError("IHEX address holes detected in Dev2FWLine (non-contiguous image)")
         buf = bytearray([0xFF] * (hi_end - BASE))
         for va, b in segs.items(): buf[va - BASE] = b
         stock_bin = bytes(buf)

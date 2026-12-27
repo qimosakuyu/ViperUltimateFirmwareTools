@@ -125,7 +125,7 @@ def run_sim(blob, ov_addr, rep_addr):
     mu.mem_write(BASE, bytes(raw))
     mu.mem_write(OVERLAY_ADDR, blob)
 
-    state = {"bank": 0, "regs": {(0x0D, 0x48): 0xDD}, "log": [], "stock_0b_called": 0}
+    state = {"bank": 0, "regs": {(0x0D, 0x48): 0xDD}, "log": [], "stock_0b_called": 0, "rb_override": None}
 
     def hook_code(uc, address, size, user_data):
         if address == SPI_WRITE:
@@ -140,6 +140,9 @@ def run_sim(blob, ov_addr, rep_addr):
         elif address == SPI_READ:
             reg = uc.reg_read(UC_ARM_REG_R0) & 0xFF
             val = state["regs"].get((state["bank"], reg), 0x00)
+            ov = state.get("rb_override")
+            if ov is not None and (state["bank"], reg) in ov:
+                val = ov[(state["bank"], reg)]
             state["log"].append(("R", state["bank"], reg, val))
             uc.reg_write(UC_ARM_REG_R0, val)
             uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
@@ -230,7 +233,18 @@ def run_sim(blob, ov_addr, rep_addr):
         x ^= r[i]
     assert x == r[88] and r[0] == 2
     print("PASS T10: Razer 90-byte reply checksum verified")
-    print("ALL 10/10 VIPER ULTIMATE UNICORN TESTS PASSED")
+
+    # T11: SPI readback mismatch on write -> status=3, code 0xDD, bank restored, persist table unpolluted
+    cnt_before = send_pkt(make_pkt(0x0B, 0x86, [4, 0, 0, 0]))[0][11]
+    state["rb_override"] = {(0x0D, 0x49): 0x00}  # force readback to differ from written 0x5A
+    r, flg = send_pkt(make_pkt(0x0B, 0x86, [1, 0x0D, 0x49, 0x5A]))
+    state["rb_override"] = None
+    assert r[0] == 3 and r[8] == 0xDD, f"T11 fail status/code: {r[:12].hex()}"
+    assert state["bank"] == 0, f"T11 fail bank not restored: {state['bank']}"
+    r4, _ = send_pkt(make_pkt(0x0B, 0x86, [4, 0, 0, 0]))
+    assert r4[8:12] == bytes([0xAA, 0, 0, cnt_before]), f"T11 fail persist table polluted: {r4[8:12].hex()}"
+    print("PASS T11: SPI readback mismatch -> 0xDD, bank restored, persist table unpolluted")
+    print("ALL 11/11 VIPER ULTIMATE UNICORN TESTS PASSED")
 
 if __name__ == "__main__":
     _ap = argparse.ArgumentParser(description="Offline Unicorn verification for Viper Ultimate 0B:86")
