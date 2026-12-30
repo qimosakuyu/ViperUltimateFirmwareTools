@@ -50,7 +50,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int n_cmd = _snwprintf(cmd, 1024, L"\"%s\" -xf \"%s\" -C \"%s\"", tar_exe, self, dir);
     if (n_cmd < 0 || n_cmd >= 1024) return 3;
     cmd[n_cmd] = L'\0';
-    STARTUPINFOW si = { sizeof(si) };
+    STARTUPINFOW si = {0}; si.cb = sizeof(si);
     PROCESS_INFORMATION pi = { 0 };
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
@@ -73,7 +73,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int n_exe = _snwprintf(exe, MAX_PATH, L"%s\\ViperUltimateFWU.exe", dir);
     if (n_exe < 0 || n_exe >= MAX_PATH) return 5;
     exe[n_exe] = L'\0';
-    SHELLEXECUTEINFOW sei = { sizeof(sei) };
+    SHELLEXECUTEINFOW sei = {0}; sei.cbSize = sizeof(sei);
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
     sei.lpVerb = L"open";
     sei.lpFile = exe;
@@ -181,16 +181,20 @@ def build_sfx_exe(stub_bytes, res_path, out_exe):
         zpath = tf.name
     try:
         with zipfile.ZipFile(zpath, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-            for root, _, files in os.walk(UNPACK_DIR):
-                for fn in files:
+            # Pin order and ZIP metadata; never include build-time file timestamps.
+            for root, dirs, files in os.walk(UNPACK_DIR):
+                dirs.sort()
+                for fn in sorted(files):
                     if fn in ("overlay.rar", "Dev1FWLine.bin", "Dev2FWLine.bin"):
                         continue
                     full = os.path.join(root, fn)
-                    rel = os.path.relpath(full, UNPACK_DIR)
-                    if rel == "DeviceUpdater.resources":
-                        zf.write(res_path, rel)
-                    else:
-                        zf.write(full, rel)
+                    rel = os.path.relpath(full, UNPACK_DIR).replace(os.sep, "/")
+                    source = res_path if rel == "DeviceUpdater.resources" else full
+                    info = zipfile.ZipInfo(rel, (1980, 1, 1, 0, 0, 0))
+                    info.create_system = 0
+                    info.external_attr = 0x20
+                    with open(source, "rb") as member:
+                        zf.writestr(info, member.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
         tmp_exe = f"{out_exe}.{os.getpid()}.tmp"
         try:
             with open(tmp_exe, "wb") as out:

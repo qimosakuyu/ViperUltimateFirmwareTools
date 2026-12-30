@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "model": "ViperUltimate",
+  "snapshot": "2026-12-30",
+  "physical_flash_verified": false,
+  "distributed_binaries": false,
+  "files": [
+    {
+      "name": "ViperUltimate_007B007A_Rollback_v1.07.00.exe",
+      "bytes": 2616161,
+      "sha256": "ef65bc4a7324225ff109392c6f2afb149820d3e5a9f86246a396489eec73eb88",
+      "evidence": "double-build"
+    },
+    {
+      "name": "ViperUltimate_007B007A_Unlock_v1.99.00.exe",
+      "bytes": 2617131,
+      "sha256": "6de625021d31ea83512620fead6a2f6313addcd3dd52ff883d673c85b7d49d51",
+      "evidence": "double-build"
+    }
+  ],
+  "builder": "build_viperult_exe_offline.py",
+  "builder_sha256": "56685baeb3d0dfe60dd3aef7e52bbee0265daa95fc4f30ca22d6346316bfe2e4",
+  "stock_input": {
+    "name": "ViperUltimate_007B007A_Mouse_FirmwareUpdater_v1.07.00_r1.exe",
+    "sha256": "8f32726790285db3066f302e8c2616530026f39f785a80f0f3bdbc05b932a3b9"
+  },
+  "builder_line_endings": "LF"
+}

@@ -1,5 +1,9 @@
 # ViperUltimateFirmwareTools
 
+> **2026-12-30 · 离线校验 / Offline only** · [本批文件与验证范围](OFFLINE.md) · [SHA-256](SHA256SUMS_OFFLINE.txt) · [JSON](offline-bundle.json)
+> 未做真机刷写、掉电或恢复验收。仓库不分发厂商二进制。 / No device or recovery test; no vendor binaries.
+
+
 > [!CAUTION]
 > **刷写安全红线 / Flashing Safety Redline**：刷写前务必关闭 Synapse 与所有鼠标驱动，并用有线直连主板 USB 接口——**严禁点击左侧「接收器 / Dongle」页签更新，仅允许点击右侧「鼠标 / Mouse」页签更新**（本仓库仅修改鼠标本体固件，误刷接收器极易导致无线接收器变砖）。进度到达 100% 后直接关闭更新器即可。
 
@@ -52,9 +56,9 @@ Get-FileHash ".\out\*.exe" -Algorithm SHA256
 ## 产物校验和（SHA-256）
 
 - 解锁包：ViperUltimate_007B007A_Unlock_v1.99.00.exe
-  SHA-256: 67bd219d9851e77b4a88a7a13609eeb11ac96319bba10c05318358bebf6cb1aa
+  SHA-256: 6de625021d31ea83512620fead6a2f6313addcd3dd52ff883d673c85b7d49d51
 - 回滚包：ViperUltimate_007B007A_Rollback_v1.07.00.exe
-  SHA-256: c30acade9faff52ddcb04b7c5927e6af26f7688203eb434454805475ecd607b3
+  SHA-256: ef65bc4a7324225ff109392c6f2afb149820d3e5a9f86246a396489eec73eb88
 
 本仓库仅包含开源补丁源码、仿真测试与离线构建脚本，不包含官方原版升级程序二进制。
 

@@ -4,7 +4,7 @@
     "wired": "007A",
     "wireless": "007B"
   },
-  "updated_at": "2026-12-20",
+  "updated_at": "2026-12-30",
   "distributed_binaries": false,
   "physical_flash_verified": false,
   "policy": "Zero proprietary vendor firmware redistribution; checksums and clean-room tooling only.",
@@ -19,19 +19,21 @@
       "role": "unlock",
       "name": "ViperUltimate_007B007A_Unlock_v1.99.00.exe",
       "version": "v1.99.00",
-      "bytes": 2573524,
-      "sha256": "67bd219d9851e77b4a88a7a13609eeb11ac96319bba10c05318358bebf6cb1aa",
+      "bytes": 2617131,
+      "sha256": "6de625021d31ea83512620fead6a2f6313addcd3dd52ff883d673c85b7d49d51",
       "physical_flash_verified": false,
-      "notes": "Local unlocked candidate package for PAW3399 (580B combined hook_0b86_viperult + replay, ZIP-SFX launcher; not distributed in this repository)."
+      "notes": "Local unlocked candidate package for PAW3399 (580B combined hook_0b86_viperult + replay, ZIP-SFX launcher; not distributed in this repository).",
+      "evidence": "double-build"
     },
     {
       "role": "rollback",
       "name": "ViperUltimate_007B007A_Rollback_v1.07.00.exe",
       "version": "v1.07.00",
-      "bytes": 2572641,
-      "sha256": "c30acade9faff52ddcb04b7c5927e6af26f7688203eb434454805475ecd607b3",
+      "bytes": 2616161,
+      "sha256": "ef65bc4a7324225ff109392c6f2afb149820d3e5a9f86246a396489eec73eb88",
       "physical_flash_verified": false,
-      "notes": "Local official-stock rollback package (unmodified stock Dev2 firmware, gate DevFWVer2=9.99.99, ZIP-SFX launcher; not distributed in this repository)."
+      "notes": "Local official-stock rollback package (unmodified stock Dev2 firmware, gate DevFWVer2=9.99.99, ZIP-SFX launcher; not distributed in this repository).",
+      "evidence": "double-build"
     }
   ]
 }

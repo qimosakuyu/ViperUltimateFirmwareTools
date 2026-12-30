@@ -5,12 +5,12 @@
   "physical_confirmation": false,
   "artifacts": {
     "ViperUltimate_007B007A_Unlock_v1.99.00.exe": {
-      "bytes": 2573524,
-      "sha256": "67bd219d9851e77b4a88a7a13609eeb11ac96319bba10c05318358bebf6cb1aa"
+      "sha256": "6de625021d31ea83512620fead6a2f6313addcd3dd52ff883d673c85b7d49d51",
+      "bytes": 2617131
     },
     "ViperUltimate_007B007A_Rollback_v1.07.00.exe": {
-      "bytes": 2572641,
-      "sha256": "c30acade9faff52ddcb04b7c5927e6af26f7688203eb434454805475ecd607b3"
+      "sha256": "ef65bc4a7324225ff109392c6f2afb149820d3e5a9f86246a396489eec73eb88",
+      "bytes": 2616161
     }
   },
   "stock_input": {
@@ -18,5 +18,19 @@
     "sha256": "8f32726790285db3066f302e8c2616530026f39f785a80f0f3bdbc05b932a3b9",
     "distributed": false
   },
-  "physical_flash_verified": false
+  "physical_flash_verified": false,
+  "offline_bundle": [
+    {
+      "name": "ViperUltimate_007B007A_Rollback_v1.07.00.exe",
+      "bytes": 2616161,
+      "sha256": "ef65bc4a7324225ff109392c6f2afb149820d3e5a9f86246a396489eec73eb88",
+      "evidence": "double-build"
+    },
+    {
+      "name": "ViperUltimate_007B007A_Unlock_v1.99.00.exe",
+      "bytes": 2617131,
+      "sha256": "6de625021d31ea83512620fead6a2f6313addcd3dd52ff883d673c85b7d49d51",
+      "evidence": "double-build"
+    }
+  ]
 }
