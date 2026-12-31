@@ -285,99 +285,100 @@ def main():
     for output_path in expected_outputs:
         if os.path.lexists(output_path):
             raise FileExistsError(f"Refusing to overwrite existing build output: {output_path}")
-    stub_exe = os.path.join(HERE, "sfx_stub.exe")
-    compile_stub(stub_exe)
-    with open(stub_exe, "rb") as f:
-        stub_bytes = f.read()
-    # PE offset validation for the compiled SFX launcher stub
-    if len(stub_bytes) < 0x40 or stub_bytes[:2] != b"MZ":
-        raise RuntimeError("SFX stub is not a valid MZ/PE executable")
-    e_lfanew = struct.unpack_from("<I", stub_bytes, 0x3C)[0]
-    if e_lfanew <= 0 or e_lfanew + 4 > len(stub_bytes) or stub_bytes[e_lfanew : e_lfanew + 4] != b"PE\x00\x00":
-        raise RuntimeError(f"SFX stub PE header offset out of range or invalid: 0x{e_lfanew:X}")
-
-    # Build patched Dev2 binary (prefer Dev2FWLine.bin, else decode Dev2FWLine* from DeviceUpdater.resources)
-    dev2_bin_path = os.path.join(UNPACK_DIR, "Dev2FWLine.bin")
-    if os.path.isfile(dev2_bin_path):
-        with open(dev2_bin_path, "rb") as f:
-            stock_bin = f.read()
-    else:
-        ps_dump = f"""
-$rr = New-Object System.Resources.ResourceReader({ps_quote(ORIG_RES)})
-$d = @{{}}
-$e = $rr.GetEnumerator()
-while ($e.MoveNext()) {{ $k = [string]$e.Key; if ($k -match "^Dev2FWLine(\\d+)$") {{ $d[[int]$Matches[1]] = [string]$e.Value }} }}
-$rr.Close()
-foreach ($idx in ($d.Keys | Sort-Object)) {{ Write-Output $d[$idx] }}
-"""
-        ihex_lines = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", ps_dump], text=True).splitlines()
-        segs, hi = {}, 0
-        for line_no, ln in enumerate(ihex_lines, 1):
-            ln = ln.strip()
-            if not ln.startswith(":"): continue
-            try:
-                raw = bytes.fromhex(ln[1:])
-            except ValueError:
-                raise RuntimeError(f"Malformed IHEX hex at line {line_no}")
-            if len(raw) < 5 or len(raw) != 5 + raw[0]:
-                raise RuntimeError(f"Malformed IHEX record length at line {line_no}")
-            if (sum(raw) & 0xFF) != 0:
-                raise RuntimeError(f"IHEX checksum mismatch at line {line_no}")
-            cnt, addr, rtype = raw[0], (raw[1] << 8) | raw[2], raw[3]
-            if rtype == 4:
-                if cnt != 2:
-                    raise RuntimeError(f"Malformed IHEX ext-lin-addr record at line {line_no}")
-                hi = (raw[4] << 8) | raw[5]
-            elif rtype == 5:
-                # Intel HEX type 5 = 32-bit start linear address; legal trailer in official resources.
-                if cnt != 4:
-                    raise RuntimeError(f"Malformed IHEX start-linear-addr record at line {line_no}")
-            elif rtype == 1:
-                break  # EOF record
-            elif rtype == 0:
-                va = (hi << 16) | addr
-                for i, b in enumerate(raw[4:4 + cnt]): segs[va + i] = b
-            else:
-                raise RuntimeError(f"Unsupported IHEX record type {rtype} at line {line_no}")
-        if not segs or min(segs) != BASE:
-            raise RuntimeError(f"Failed to decode Dev2FWLine from {ORIG_RES}")
-        hi_end = max(segs) + 1
-        if len(segs) != (hi_end - min(segs)):
-            raise RuntimeError("IHEX address holes detected in Dev2FWLine (non-contiguous image)")
-        buf = bytearray([0xFF] * (hi_end - BASE))
-        for va, b in segs.items(): buf[va - BASE] = b
-        stock_bin = bytes(buf)
-    with open(THUMB_PATH, "rb") as f:
-        overlay = f.read()
-    if not (hashlib.sha256(overlay).hexdigest().lower() == EXPECTED_THUMB_SHA256):
-        raise RuntimeError("hook_0b86_viperult.thumb SHA-256 mismatch")
-    assert overlay[REPLAY_ENTRY - OVERLAY_ADDR : REPLAY_ENTRY - OVERLAY_ADDR + 2] == EXPECTED_REPLAY_PROLOGUE, "REPLAY_ENTRY prologue mismatch"
-    patched = bytearray(stock_bin)
-    assert patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] == bytes.fromhex("00f0d1f9")
-    assert patched[TAIL_B_SITE - BASE : TAIL_B_SITE - BASE + 4] == bytes.fromhex("01f042ba")
-    assert patched[VER_ADDR - BASE : VER_ADDR - BASE + 3] == bytes([1, 7, 0])
-    patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] = encode_branch(BL_0B_SITE, OVERLAY_ENTRY, True)
-    patched[TAIL_B_SITE - BASE : TAIL_B_SITE - BASE + 4] = encode_branch(TAIL_B_SITE, REPLAY_ENTRY, False)
-    patched[VER_ADDR - BASE : VER_ADDR - BASE + 3] = bytes([1, 99, 0])  # v1.99.00
-    pad_len = (OVERLAY_ADDR - BASE) - len(patched)
-    assert pad_len >= 0
-    patched.extend(b"\xFF" * pad_len)
-    patched.extend(overlay)
-    dev2_lines = build_patched_dev2_lines(bytes(patched))
-
-    res_unlock = os.path.join(HERE, "DeviceUpdater_Unlock.resources")
-    res_rollback = os.path.join(HERE, "DeviceUpdater_Rollback.resources")
-    rebuild_resources(ORIG_RES, res_unlock, "1.99.00", dev2_lines)
-    rebuild_resources(ORIG_RES, res_rollback, "9.99.99", None)
-
-    out_unlock = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Unlock_v1.99.00.exe")
-    out_rollback = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Rollback_v1.07.00.exe")
-    build_sfx_exe(stub_bytes, res_unlock, out_unlock)
-    build_sfx_exe(stub_bytes, res_rollback, out_rollback)
-
-    verify_sfx(out_unlock, "1.99.00", True, expected_lines=len(dev2_lines))
-    verify_sfx(out_rollback, "9.99.99", False)
-    print("VIPER_ULTIMATE_EXES_VERIFIED_OK")
+    with tempfile.TemporaryDirectory(prefix="viperult-build-", dir=OUT_DIR) as build_dir:
+        stub_exe = os.path.join(build_dir, "sfx_stub.exe")
+        compile_stub(stub_exe)
+        with open(stub_exe, "rb") as f:
+            stub_bytes = f.read()
+        # PE offset validation for the compiled SFX launcher stub
+        if len(stub_bytes) < 0x40 or stub_bytes[:2] != b"MZ":
+            raise RuntimeError("SFX stub is not a valid MZ/PE executable")
+        e_lfanew = struct.unpack_from("<I", stub_bytes, 0x3C)[0]
+        if e_lfanew <= 0 or e_lfanew + 4 > len(stub_bytes) or stub_bytes[e_lfanew : e_lfanew + 4] != b"PE\x00\x00":
+            raise RuntimeError(f"SFX stub PE header offset out of range or invalid: 0x{e_lfanew:X}")
+    
+        # Build patched Dev2 binary (prefer Dev2FWLine.bin, else decode Dev2FWLine* from DeviceUpdater.resources)
+        dev2_bin_path = os.path.join(UNPACK_DIR, "Dev2FWLine.bin")
+        if os.path.isfile(dev2_bin_path):
+            with open(dev2_bin_path, "rb") as f:
+                stock_bin = f.read()
+        else:
+            ps_dump = f"""
+    $rr = New-Object System.Resources.ResourceReader({ps_quote(ORIG_RES)})
+    $d = @{{}}
+    $e = $rr.GetEnumerator()
+    while ($e.MoveNext()) {{ $k = [string]$e.Key; if ($k -match "^Dev2FWLine(\\d+)$") {{ $d[[int]$Matches[1]] = [string]$e.Value }} }}
+    $rr.Close()
+    foreach ($idx in ($d.Keys | Sort-Object)) {{ Write-Output $d[$idx] }}
+    """
+            ihex_lines = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", ps_dump], text=True).splitlines()
+            segs, hi = {}, 0
+            for line_no, ln in enumerate(ihex_lines, 1):
+                ln = ln.strip()
+                if not ln.startswith(":"): continue
+                try:
+                    raw = bytes.fromhex(ln[1:])
+                except ValueError:
+                    raise RuntimeError(f"Malformed IHEX hex at line {line_no}")
+                if len(raw) < 5 or len(raw) != 5 + raw[0]:
+                    raise RuntimeError(f"Malformed IHEX record length at line {line_no}")
+                if (sum(raw) & 0xFF) != 0:
+                    raise RuntimeError(f"IHEX checksum mismatch at line {line_no}")
+                cnt, addr, rtype = raw[0], (raw[1] << 8) | raw[2], raw[3]
+                if rtype == 4:
+                    if cnt != 2:
+                        raise RuntimeError(f"Malformed IHEX ext-lin-addr record at line {line_no}")
+                    hi = (raw[4] << 8) | raw[5]
+                elif rtype == 5:
+                    # Intel HEX type 5 = 32-bit start linear address; legal trailer in official resources.
+                    if cnt != 4:
+                        raise RuntimeError(f"Malformed IHEX start-linear-addr record at line {line_no}")
+                elif rtype == 1:
+                    break  # EOF record
+                elif rtype == 0:
+                    va = (hi << 16) | addr
+                    for i, b in enumerate(raw[4:4 + cnt]): segs[va + i] = b
+                else:
+                    raise RuntimeError(f"Unsupported IHEX record type {rtype} at line {line_no}")
+            if not segs or min(segs) != BASE:
+                raise RuntimeError(f"Failed to decode Dev2FWLine from {ORIG_RES}")
+            hi_end = max(segs) + 1
+            if len(segs) != (hi_end - min(segs)):
+                raise RuntimeError("IHEX address holes detected in Dev2FWLine (non-contiguous image)")
+            buf = bytearray([0xFF] * (hi_end - BASE))
+            for va, b in segs.items(): buf[va - BASE] = b
+            stock_bin = bytes(buf)
+        with open(THUMB_PATH, "rb") as f:
+            overlay = f.read()
+        if not (hashlib.sha256(overlay).hexdigest().lower() == EXPECTED_THUMB_SHA256):
+            raise RuntimeError("hook_0b86_viperult.thumb SHA-256 mismatch")
+        assert overlay[REPLAY_ENTRY - OVERLAY_ADDR : REPLAY_ENTRY - OVERLAY_ADDR + 2] == EXPECTED_REPLAY_PROLOGUE, "REPLAY_ENTRY prologue mismatch"
+        patched = bytearray(stock_bin)
+        assert patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] == bytes.fromhex("00f0d1f9")
+        assert patched[TAIL_B_SITE - BASE : TAIL_B_SITE - BASE + 4] == bytes.fromhex("01f042ba")
+        assert patched[VER_ADDR - BASE : VER_ADDR - BASE + 3] == bytes([1, 7, 0])
+        patched[BL_0B_SITE - BASE : BL_0B_SITE - BASE + 4] = encode_branch(BL_0B_SITE, OVERLAY_ENTRY, True)
+        patched[TAIL_B_SITE - BASE : TAIL_B_SITE - BASE + 4] = encode_branch(TAIL_B_SITE, REPLAY_ENTRY, False)
+        patched[VER_ADDR - BASE : VER_ADDR - BASE + 3] = bytes([1, 99, 0])  # v1.99.00
+        pad_len = (OVERLAY_ADDR - BASE) - len(patched)
+        assert pad_len >= 0
+        patched.extend(b"\xFF" * pad_len)
+        patched.extend(overlay)
+        dev2_lines = build_patched_dev2_lines(bytes(patched))
+    
+        res_unlock = os.path.join(build_dir, "DeviceUpdater_Unlock.resources")
+        res_rollback = os.path.join(build_dir, "DeviceUpdater_Rollback.resources")
+        rebuild_resources(ORIG_RES, res_unlock, "1.99.00", dev2_lines)
+        rebuild_resources(ORIG_RES, res_rollback, "9.99.99", None)
+    
+        out_unlock = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Unlock_v1.99.00.exe")
+        out_rollback = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Rollback_v1.07.00.exe")
+        build_sfx_exe(stub_bytes, res_unlock, out_unlock)
+        build_sfx_exe(stub_bytes, res_rollback, out_rollback)
+    
+        verify_sfx(out_unlock, "1.99.00", True, expected_lines=len(dev2_lines))
+        verify_sfx(out_rollback, "9.99.99", False)
+        print("VIPER_ULTIMATE_EXES_VERIFIED_OK")
 
 if __name__ == "__main__":
     main()
