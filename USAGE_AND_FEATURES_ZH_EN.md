@@ -13,7 +13,7 @@
 - **配套仓库 / Companion Repo**: https://github.com/qimosakuyu/RazerConfig
 - **开源协议 / License**: 自定义非商用与实质二次开发协议（可自用/改 UI/优化底层，严禁商用与原样搬运换皮，详见 LICENSE） / Non-Commercial & Substantive Derivative License (see LICENSE)
 
-## 2. 功能详解（真实寄存器 + 全部档位 + 大白话手感 / Detailed Features）
+## 2. 功能详解（源码寄存器候选与验证边界 / Source Candidates & Evidence Boundary）
 
 ### 2.1 本仓库源码候选能力与 PAW3399 分支隔离（毒蝰终极版 · 007A/007B · PAW3399 · v1.07.00_r1 基线）
 - **源码候选能力**：离线源码包含 `0B:86` SPI 命令路径、16 槽 RAM 重放结构及 PAW3399 三类寄存器候选；设备是否接受命令、模式切换是否重放及各功能是否生效均未完成真机验证。
@@ -22,7 +22,7 @@
 - **English**: Source contains a candidate `0B:86` SPI path, 16-slot RAM replay logic, and three PAW3399 register mappings. Device acceptance, replay behavior, and feature effects are **NOT VERIFIED**.
 
 ### 2.2 PAW3399 传感器扫描帧率 2 档 / PAW3399 Sensor FPS Presets（`07:42`，共 2 档）
-- **全部可选档位**:
+- **源码候选值**:
   1. **PAW3399 高速有线档候选（`0x2F`）**：源码包含该寄存器值映射；无线设备是否接受、实际帧率、延迟与功耗变化均未实测。
   2. **PAW3399 标准无线档候选（`0x32`）**：源码将其列为标准档候选值；实际运行模式与续航效果未验证。
 - **English**: Source maps candidate values for PAW3399 register `07:42` (`0x2F` / `0x32`). Hardware acceptance, actual capture rate, latency, and power impact are **NOT VERIFIED**.
