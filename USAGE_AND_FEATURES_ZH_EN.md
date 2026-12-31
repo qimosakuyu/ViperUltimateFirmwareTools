@@ -34,8 +34,8 @@
 - **English**: Requests PAW3399 SPI sampling alignment to the 1000Hz polling clock (`0D:48` bit0). Device behavior, jitter reduction, and end-to-end latency are **NOT VERIFIED**; phase estimates are not measurements.
 
 ### 2.4 禁用传感器休眠 / Disable Sensor Rest Mode（`00:40` bit7，开 / 关）
-- **开 vs 关**: 开启后阻止传感器进入 Rest 低功耗休眠态，架枪几秒不动再突然拉枪零唤醒延迟；代价是无线续航缩短，建议打排位开、日常关。
-- **English**: Sets PAW3399 `00:40` bit7 to disable Run-to-Rest sleep transitions, eliminating wake delay at the expense of wireless battery life.
+- **开 vs 关**：源码请求设置 PAW3399 `00:40` bit7；实体设备是否接受、Rest 状态变化、首帧唤醒延迟及无线续航影响均未完成真机验证，不提供竞技或日常使用推荐。
+- **English**: Requests a change to PAW3399 Run/Rest control (`00:40` bit7). Device acceptance, Rest-state transitions, wake latency, and battery impact are **NOT VERIFIED**.
 
 ## 3. 离线构建与验证边界 / Offline Build & Validation Boundary
 
