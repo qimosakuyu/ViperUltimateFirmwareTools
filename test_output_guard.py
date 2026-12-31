@@ -84,6 +84,58 @@ def main() -> None:
                               lambda p: p.read_bytes())
         assert final[0].read_bytes() == b"builder-entrypoint"
         assert marker.exists()
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        staged = root / "stage-race.exe"
+        final = root / "final-race.exe"
+        marker = root / "race-complete.json"
+        staged.write_bytes(b"owned-stage")
+        sentinel = b"external-replacement"
+        real_link = os.link
+
+        def link_then_replace(src, dst):
+            real_link(src, dst)
+            if Path(dst) == final:
+                Path(dst).unlink()
+                Path(dst).write_bytes(sentinel)
+                raise OSError("injected post-link replacement")
+
+        try:
+            with mock.patch("output_guard.os.link", side_effect=link_then_replace):
+                publish_verified_outputs([staged], [final], marker, b"marker", lambda p: p.read_bytes())
+        except OSError:
+            pass
+        else:
+            raise AssertionError("post-link replacement injection must fail publication")
+        assert final.read_bytes() == sentinel, "external replacement must be preserved"
+        assert not marker.exists()
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        staged = root / "stage-lstat.exe"
+        final = root / "final-lstat.exe"
+        marker = root / "lstat-complete.json"
+        staged.write_bytes(b"owned-stage")
+        real_lstat = os.lstat
+        failed = {"done": False}
+
+        def fail_first_final_lstat(path, *args, **kwargs):
+            if Path(path) == final and not failed["done"]:
+                failed["done"] = True
+                raise OSError("injected identity read failure")
+            return real_lstat(path, *args, **kwargs)
+
+        try:
+            with mock.patch("output_guard.os.lstat", side_effect=fail_first_final_lstat):
+                publish_verified_outputs([staged], [final], marker, b"marker", lambda p: p.read_bytes())
+        except OSError:
+            pass
+        else:
+            raise AssertionError("post-link identity read failure must abort publication")
+        assert failed["done"]
+        assert not final.exists(), "pre-registered staged identity must allow rollback"
+        assert not marker.exists()
+
     print("PASS Viper Ultimate staged verification, collision rollback, final verification rollback, completion marker, and builder entrypoint")
 
 
