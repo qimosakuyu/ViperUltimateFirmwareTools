@@ -22,7 +22,8 @@ def main() -> None:
             if path.read_bytes() not in (b"verified-a", b"verified-b"): raise ValueError("verification failed")
         publish_verified_outputs(staged, final, marker, b'{"status":"VERIFIED_COMPLETE"}', verify)
         assert [p.read_bytes() for p in final] == [b"verified-a", b"verified-b"]
-        assert marker.read_bytes() == b'{"status":"VERIFIED_COMPLETE"}'
+        assert b'"status": "VERIFIED_COMPLETE"' in marker.read_bytes()
+        assert b'"artifacts": [' in marker.read_bytes()
         assert len(calls) == 4
 
 
