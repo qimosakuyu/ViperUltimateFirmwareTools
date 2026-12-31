@@ -24,7 +24,7 @@ def main() -> None:
         assert [p.read_bytes() for p in final] == [b"verified-a", b"verified-b"]
         assert b'"status": "VERIFIED_COMPLETE"' in marker.read_bytes()
         assert b'"artifacts": [' in marker.read_bytes()
-        assert len(calls) == 6
+        assert len(calls) == 8
 
 
     with tempfile.TemporaryDirectory() as td:
