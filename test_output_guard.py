@@ -5,6 +5,7 @@ import tempfile
 from unittest import mock
 
 from output_guard import publish_verified_outputs
+from build_viperult_exe_offline import publish_build_outputs
 
 
 def main() -> None:
@@ -73,7 +74,17 @@ def main() -> None:
         assert marker.read_bytes() == b"preexisting-marker"
 
 
-    print("PASS Viper Ultimate staged verification, collision rollback, final verification rollback, and completion marker")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        staged = [root / "builder-stage.exe"]
+        final = [root / "builder-final.exe"]
+        marker = root / "builder-complete.json"
+        staged[0].write_bytes(b"builder-entrypoint")
+        publish_build_outputs(staged, final, marker, b'{"status":"VERIFIED_COMPLETE"}',
+                              lambda p: p.read_bytes())
+        assert final[0].read_bytes() == b"builder-entrypoint"
+        assert marker.exists()
+    print("PASS Viper Ultimate staged verification, collision rollback, final verification rollback, completion marker, and builder entrypoint")
 
 
 if __name__ == "__main__": main()

@@ -4,7 +4,7 @@ official updater tree + patched resources in an auditable ZIP-SFX launcher (no h
 """
 import argparse, hashlib, json, os, shutil, struct, subprocess, tempfile, zipfile
 from pathlib import Path
-from output_guard import create_owned_temp, cleanup_owned_temp
+from output_guard import create_owned_temp, cleanup_owned_temp, publish_verified_outputs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UNPACK_DIR = os.environ.get("VIPERULT_UNPACK_DIR") or os.path.join(HERE, "viperult_unpack")
@@ -12,6 +12,10 @@ ORIG_RES = os.path.join(UNPACK_DIR, "DeviceUpdater.resources")
 THUMB_PATH = os.path.join(HERE, "hook_0b86_viperult.thumb")
 OUT_DIR = os.environ.get("RAZER_OUT_DIR") or os.path.join(HERE, "out")
 W64_GCC = os.environ.get("MINGW_GCC") or shutil.which("gcc") or "gcc"
+
+def publish_build_outputs(staged_paths, final_paths, marker_path, marker_bytes, verify):
+    """Single build-entrypoint wrapper for verified multi-artifact publication."""
+    return publish_verified_outputs(staged_paths, final_paths, marker_path, marker_bytes, verify)
 
 BASE = 0x00026000
 OVERLAY_ADDR = 0x00041080
@@ -402,7 +406,7 @@ def main():
             "status": "VERIFIED_COMPLETE",
             "artifacts": artifact_records,
         }, ensure_ascii=False, indent=2) + "\\n").encode("utf-8")
-        publish_verified_outputs(
+        publish_build_outputs(
             [Path(staged_unlock), Path(staged_rollback)],
             [Path(out_unlock), Path(out_rollback)],
             Path(completion_marker),
