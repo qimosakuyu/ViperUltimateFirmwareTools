@@ -218,7 +218,6 @@ def build_sfx_exe(stub_bytes, res_path, out_exe):
                 out.flush()
                 os.fsync(out.fileno())
             os.link(tmp_exe, out_exe)
-            os.remove(tmp_exe)
         finally:
             cleanup_owned_temp(tmp_exe, tmp_identity)
     finally:
