@@ -7,10 +7,11 @@
 
 > **2026-12-30 · 离线校验 / Offline only** · [本批文件与验证范围](OFFLINE.md) · [SHA-256](SHA256SUMS_OFFLINE.txt) · [JSON](offline-bundle.json)
 > 未做真机刷写、掉电或恢复验收。仓库不分发厂商二进制。 / No device or recovery test; no vendor binaries.
+> **证据边界 / Evidence Boundary**：本仓库当前只有离线反汇编、构建、仿真与文件校验证据；功能说明描述设计意图，不代表实体设备已生效。未完成独立真机验收前，不得宣称可刷写、可持久化、可降级或可恢复。
 
 
 > [!CAUTION]
-> **刷写安全红线 / Flashing Safety Redline**：刷写前务必关闭 Synapse 与所有鼠标驱动，并用有线直连主板 USB 接口——**严禁点击左侧「接收器 / Dongle」页签更新，仅允许点击右侧「鼠标 / Mouse」页签更新**（本仓库仅修改鼠标本体固件，误刷接收器极易导致无线接收器变砖）。进度到达 100% 后直接关闭更新器即可。
+> **真机刷写状态 / Physical Flashing Status**：本仓库尚未完成实体设备刷写、功能读回、断电保持、唤醒稳定性及官方恢复验收。本文不提供经验证的刷写步骤；在独立真机验收完成前，请勿运行候选升级器或回滚器。
 
 > **下载前必看 / Before Downloading**：本仓库遵守零厂商专有分发原则，**Releases 中只放 SHA-256 校验文件，不提供现成 EXE**。请先从[雷蛇官方支持页](https://mysupport.razer.com)下载对应型号的原版升级器，再按下方命令在自己电脑上离线合成解锁包与回滚包。
 
@@ -30,12 +31,12 @@
 
 ## 核心解锁功能速览 / Key Features at a Glance
 
-- **0B:86 实时 SPI 通道 + PAW3399 安全隔离 / 0B:86 Livehook + DEV_SPI_PAW3399**: 挂载安全 SPI 钩子与 RAM 16 槽模式切换重放，RazerConfig 自动识别 PAW3399（Focus+ 20K），仅开放 3 项原生验证功能，屏蔽不兼容的 PAW3950 专属寄存器。
-- **PAW3399 传感器扫描帧率 2 档 / Sensor FPS Presets（`07:42`）**: 支持无线下强切 **高速有线档（0x2F）** 与 **标准无线档（0x32）**，突破原厂无线省电帧率限制。
+- **0B:86 实时 SPI 通道 + PAW3399 隔离 / 0B:86 Livehook + DEV_SPI_PAW3399**：离线候选包含 SPI 通道和模式重放逻辑；实体设备是否接受、运行期是否稳定及是否兼容配套驱动均未完成真机验证。
+- **PAW3399 传感器帧率预设候选（`07:42`）**：离线协议映射包含 `0x2F` 与 `0x32` 两个候选值；无线模式下是否接受、实际帧率/延迟/功耗变化均未实测，不宣称突破原厂限制。
 - **硬件移动同步 / Motion Sync（`0D:48` bit0）**: 对齐 1000Hz 轮询节拍让跟枪更平滑均匀；由于本机最高 1000Hz，开启理论平均增加约 0.5ms 延迟（最坏约 1.0ms），按手感喜好自由开关。
 - **禁用传感器休眠 / Disable Sensor Rest Mode（`00:40` bit7）**: 阻止传感器静止降频休眠，架枪秒拉零唤醒延迟（代价是无线续航缩短）。
 
-详细寄存器实值、大白话手感说明、断电边界及中英刷写/回滚步骤，请直接查看 [USAGE_AND_FEATURES_ZH_EN.md](./USAGE_AND_FEATURES_ZH_EN.md)。
+详细寄存器实值、大白话手感说明、断电边界及中英离线构建与验证边界说明，请直接查看 [USAGE_AND_FEATURES_ZH_EN.md](./USAGE_AND_FEATURES_ZH_EN.md)。
 
 ## 技术摘要与验证状态 / Technical Summary & Verification
 
@@ -67,7 +68,7 @@ Get-FileHash ".\out\*.exe" -Algorithm SHA256
 
 本仓库仅包含开源补丁源码、仿真测试与离线构建脚本，不包含官方原版升级程序二进制。
 
-> **RazerConfig v1.0.7 能力同步（Viper Ultimate (007A/007B) · DEV_SPI_PAW3399）**：已解锁 移动同步 (0D:48 bit 0) + 防休眠 (00:40 bit 7) + PAW3399 原生帧率档 (07:42: 0x2F 高速 vs 0x32 标准)。已挂钩 0x3B1CC 模式尾部重放；休眠唤醒与 07:42 实机效果需真机复测。（全部结论基于离线反汇编与仿真，未做真机实测。）
+> **RazerConfig v1.0.7 离线协议映射（Viper Ultimate / DEV_SPI_PAW3399）**：候选补丁包含移动同步（0D:48 bit 0）、传感器休眠位（00:40 bit 7）与 PAW3399 帧率预设（07:42:0x2F/0x32）的离线读改写/重放逻辑。实体设备是否接受、运行期是否保持及唤醒后是否被覆盖均未验证。
 
 ## 验证状态与使用边界 / Verification Status & Usage Boundary
 
