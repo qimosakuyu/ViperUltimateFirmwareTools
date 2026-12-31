@@ -2,7 +2,8 @@
 Rebuilds DeviceUpdater.resources via .NET ResourceReader/ResourceWriter and wraps the unpacked
 official updater tree + patched resources in an auditable ZIP-SFX launcher (no hardware touched).
 """
-import argparse, hashlib, os, shutil, struct, subprocess, tempfile, zipfile
+import argparse, hashlib, json, os, shutil, struct, subprocess, tempfile, zipfile
+from pathlib import Path
 from output_guard import create_owned_temp, cleanup_owned_temp
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -281,6 +282,7 @@ def main():
     expected_outputs = (
         os.path.join(OUT_DIR, "ViperUltimate_007B007A_Unlock_v1.99.00.exe"),
         os.path.join(OUT_DIR, "ViperUltimate_007B007A_Rollback_v1.07.00.exe"),
+        os.path.join(OUT_DIR, "ViperUltimate_007B007A_v1.99.00-build-complete.json"),
     )
     for output_path in expected_outputs:
         if os.path.lexists(output_path):
@@ -371,13 +373,42 @@ def main():
         rebuild_resources(ORIG_RES, res_unlock, "1.99.00", dev2_lines)
         rebuild_resources(ORIG_RES, res_rollback, "9.99.99", None)
     
+        staged_unlock = os.path.join(build_dir, "ViperUltimate_007B007A_Unlock_v1.99.00.exe")
+        staged_rollback = os.path.join(build_dir, "ViperUltimate_007B007A_Rollback_v1.07.00.exe")
+        build_sfx_exe(stub_bytes, res_unlock, staged_unlock)
+        build_sfx_exe(stub_bytes, res_rollback, staged_rollback)
+
         out_unlock = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Unlock_v1.99.00.exe")
         out_rollback = os.path.join(OUT_DIR, "ViperUltimate_007B007A_Rollback_v1.07.00.exe")
-        build_sfx_exe(stub_bytes, res_unlock, out_unlock)
-        build_sfx_exe(stub_bytes, res_rollback, out_rollback)
-    
-        verify_sfx(out_unlock, "1.99.00", True, expected_lines=len(dev2_lines))
-        verify_sfx(out_rollback, "9.99.99", False)
+        completion_marker = os.path.join(OUT_DIR, "ViperUltimate_007B007A_v1.99.00-build-complete.json")
+        expected = {
+            "ViperUltimate_007B007A_Unlock_v1.99.00.exe": ("1.99.00", True, len(dev2_lines)),
+            "ViperUltimate_007B007A_Rollback_v1.07.00.exe": ("9.99.99", False, None),
+        }
+        def verify_output(path):
+            version, patched_flag, expected_lines = expected[os.path.basename(path)]
+            return verify_sfx(str(path), version, patched_flag, expected_lines=expected_lines)
+
+        artifact_records = []
+        for staged_path in (staged_unlock, staged_rollback):
+            with open(staged_path, "rb") as artifact:
+                raw = artifact.read()
+            artifact_records.append({
+                "name": os.path.basename(staged_path),
+                "size_bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            })
+        marker_bytes = (json.dumps({
+            "status": "VERIFIED_COMPLETE",
+            "artifacts": artifact_records,
+        }, ensure_ascii=False, indent=2) + "\\n").encode("utf-8")
+        publish_verified_outputs(
+            [Path(staged_unlock), Path(staged_rollback)],
+            [Path(out_unlock), Path(out_rollback)],
+            Path(completion_marker),
+            marker_bytes,
+            verify_output,
+        )
         print("VIPER_ULTIMATE_EXES_VERIFIED_OK")
 
 if __name__ == "__main__":

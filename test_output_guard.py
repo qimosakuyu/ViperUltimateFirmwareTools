@@ -1,78 +1,79 @@
-"""Runtime regression tests for ownership-safe temporary file cleanup."""
-from __future__ import annotations
-
+"""Regression tests for Viper Ultimate output-set publication."""
+from pathlib import Path
 import os
 import tempfile
-from pathlib import Path
+from unittest import mock
 
-from output_guard import create_owned_temp, cleanup_owned_temp
+from output_guard import publish_verified_outputs
 
 
 def main() -> None:
-    builder_source = Path(__file__).with_name("build_viperult_exe_offline.py").read_text(encoding="utf-8")
-    assert "os.getpid()" not in builder_source
-    assert "create_owned_temp(" in builder_source
-    assert "cleanup_owned_temp(" in builder_source
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        staged = [root / "stage-a.exe", root / "stage-b.exe"]
+        final = [root / "final-a.exe", root / "final-b.exe"]
+        marker = root / "complete.json"
+        staged[0].write_bytes(b"verified-a")
+        staged[1].write_bytes(b"verified-b")
+        calls = []
+        def verify(path: Path):
+            calls.append(path.name)
+            if path.read_bytes() not in (b"verified-a", b"verified-b"): raise ValueError("verification failed")
+        publish_verified_outputs(staged, final, marker, b'{"status":"VERIFIED_COMPLETE"}', verify)
+        assert [p.read_bytes() for p in final] == [b"verified-a", b"verified-b"]
+        assert marker.read_bytes() == b'{"status":"VERIFIED_COMPLETE"}'
+        assert len(calls) == 4
 
 
     with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        target = root / "candidate.exe"
-        legacy_collision = root / (".%s.%s.tmp" % (target.name, os.getpid()))
-        sentinel = b"do-not-delete-preexisting-collision"
-        legacy_collision.write_bytes(sentinel)
-
-
-        temp_path, stream, identity = create_owned_temp(target)
-        with stream:
-            stream.write(b"owned temporary bytes")
-            stream.flush()
-            os.fsync(stream.fileno())
-        assert temp_path != legacy_collision
-        assert temp_path.read_bytes() == b"owned temporary bytes"
-        cleanup_owned_temp(temp_path, identity)
-        assert not temp_path.exists()
-        assert legacy_collision.read_bytes() == sentinel
-
-
-        swapped, stream, swapped_identity = create_owned_temp(target)
-        stream.close()
-        swapped.unlink()
-        swapped.mkdir()
+        root = Path(td); staged = [root / "stage-a.exe", root / "stage-b.exe"]
+        final = [root / "final-a.exe", root / "final-b.exe"]; marker = root / "complete.json"
+        for p in staged: p.write_bytes(b"ok")
+        sentinel = b"late-collision-sentinel"; real_link = os.link
+        def collide_second(src, dst):
+            if Path(dst) == final[1]:
+                Path(dst).write_bytes(sentinel)
+                raise FileExistsError("simulated late destination collision")
+            return real_link(src, dst)
         try:
-            cleanup_owned_temp(swapped, swapped_identity)
-        except RuntimeError:
-            pass
-        else:
-            raise AssertionError("cleanup must reject a replaced temporary path")
-        assert swapped.is_dir()
+            with mock.patch("output_guard.os.link", side_effect=collide_second):
+                publish_verified_outputs(staged, final, marker, b"marker", lambda p: p.read_bytes())
+        except FileExistsError: pass
+        else: raise AssertionError("second-output collision must fail the set")
+        assert not final[0].exists()
+        assert final[1].read_bytes() == sentinel
+        assert not marker.exists()
 
 
-        existing = root / "existing.exe"
-        existing.write_bytes(sentinel)
-        staged, stream, staged_identity = create_owned_temp(existing)
-        with stream:
-            stream.write(b"new candidate")
-            stream.flush()
-            os.fsync(stream.fileno())
-        try:
-            os.link(staged, existing)
-        except FileExistsError:
-            pass
-        else:
-            raise AssertionError("no-overwrite publication must reject a late collision")
-        cleanup_owned_temp(staged, staged_identity)
-        assert existing.read_bytes() == sentinel
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td); staged = [root / "stage-a.exe", root / "stage-b.exe"]
+        final = [root / "final-a.exe", root / "final-b.exe"]; marker = root / "complete.json"
+        for p in staged: p.write_bytes(b"ok")
+        count = {"n": 0}
+        def fail_final_verify(path: Path):
+            count["n"] += 1
+            if count["n"] == 4: raise ValueError("simulated final verification failure")
+            return path.read_bytes()
+        try: publish_verified_outputs(staged, final, marker, b"marker", fail_final_verify)
+        except ValueError: pass
+        else: raise AssertionError("final verification failure must abort the set")
+        assert not any(p.exists() for p in final)
+        assert not marker.exists()
 
 
-        gone, stream, gone_identity = create_owned_temp(target)
-        stream.close()
-        gone.unlink()
-        cleanup_owned_temp(gone, gone_identity)
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td); staged = [root / "stage-a.exe", root / "stage-b.exe"]
+        final = [root / "final-a.exe", root / "final-b.exe"]; marker = root / "complete.json"
+        for p in staged: p.write_bytes(b"ok")
+        marker.write_bytes(b"preexisting-marker")
+        try: publish_verified_outputs(staged, final, marker, b"new-marker", lambda p: p.read_bytes())
+        except FileExistsError: pass
+        else: raise AssertionError("preexisting marker must block publication")
+        assert not any(p.exists() for p in final)
+        assert marker.read_bytes() == b"preexisting-marker"
 
 
-    print("PASS ownership-safe temp creation, collision preservation, replacement refusal, and cleanup")
+    print("PASS Viper Ultimate staged verification, collision rollback, final verification rollback, and completion marker")
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__": main()
