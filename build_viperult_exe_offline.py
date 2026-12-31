@@ -133,8 +133,12 @@ def ps_quote(value: str) -> str:
 def rebuild_resources(orig_res, out_res, new_ver, new_dev2_lines=None):
     """Use .NET System.Resources.ResourceReader/ResourceWriter to rebuild DeviceUpdater.resources cleanly."""
     lines_file = out_res + ".dev2lines.txt"
+    if os.path.lexists(out_res):
+        raise FileExistsError(f"Refusing to overwrite existing resources output: {out_res}")
+    if new_dev2_lines is not None and os.path.lexists(lines_file):
+        raise FileExistsError(f"Refusing to overwrite existing temporary lines file: {lines_file}")
     if new_dev2_lines is not None:
-        with open(lines_file, "w", encoding="utf-8") as f:
+        with open(lines_file, "x", encoding="utf-8") as f:
             for ln in new_dev2_lines:
                 f.write(ln + "\n")
     ps = f'''
@@ -166,8 +170,10 @@ $rw.Close()
         os.remove(lines_file)
 
 def compile_stub(stub_exe):
-    stub_c = os.path.join(HERE, "sfx_stub.c")
-    with open(stub_c, "w", encoding="utf-8") as f:
+    stub_c = os.path.splitext(stub_exe)[0] + ".c"
+    if os.path.lexists(stub_c) or os.path.lexists(stub_exe):
+        raise FileExistsError("Refusing to overwrite an existing SFX stub or source file")
+    with open(stub_c, "x", encoding="utf-8") as f:
         f.write(SFX_STUB_C)
     if shutil.which(W64_GCC):
         subprocess.run([W64_GCC, "-Os", "-s", "-mwindows", "-Wall", "-Wextra", stub_c, "-o", stub_exe, "-lshell32"], check=True)
@@ -177,6 +183,8 @@ def compile_stub(stub_exe):
         raise FileNotFoundError(f"Neither {W64_GCC} nor zig found in PATH to compile SFX launcher stub")
 
 def build_sfx_exe(stub_bytes, res_path, out_exe):
+    if os.path.lexists(out_exe):
+        raise FileExistsError(f"Output already exists; choose a new path to preserve the existing artifact: {out_exe}")
     with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
         zpath = tf.name
     try:
@@ -197,13 +205,14 @@ def build_sfx_exe(stub_bytes, res_path, out_exe):
                         zf.writestr(info, member.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
         tmp_exe = f"{out_exe}.{os.getpid()}.tmp"
         try:
-            with open(tmp_exe, "wb") as out:
+            with open(tmp_exe, "xb") as out:
                 out.write(stub_bytes)
                 with open(zpath, "rb") as zf_in:
                     shutil.copyfileobj(zf_in, out)
                 out.flush()
                 os.fsync(out.fileno())
-            os.replace(tmp_exe, out_exe)
+            os.link(tmp_exe, out_exe)
+            os.remove(tmp_exe)
         finally:
             if os.path.exists(tmp_exe):
                 os.remove(tmp_exe)
@@ -269,6 +278,13 @@ def main():
         raise RuntimeError(f"Official EXE SHA-256 mismatch: got {got_official_sha}, expected {EXPECTED_OFFICIAL_SHA256}")
     assert os.path.abspath(OUT_DIR) != os.path.abspath(UNPACK_DIR), "Refusing to overlap OUT_DIR with UNPACK_DIR"
     os.makedirs(OUT_DIR, exist_ok=True)
+    expected_outputs = (
+        os.path.join(OUT_DIR, "ViperUltimate_007B007A_Unlock_v1.99.00.exe"),
+        os.path.join(OUT_DIR, "ViperUltimate_007B007A_Rollback_v1.07.00.exe"),
+    )
+    for output_path in expected_outputs:
+        if os.path.lexists(output_path):
+            raise FileExistsError(f"Refusing to overwrite existing build output: {output_path}")
     stub_exe = os.path.join(HERE, "sfx_stub.exe")
     compile_stub(stub_exe)
     with open(stub_exe, "rb") as f:
