@@ -3,6 +3,7 @@ Rebuilds DeviceUpdater.resources via .NET ResourceReader/ResourceWriter and wrap
 official updater tree + patched resources in an auditable ZIP-SFX launcher (no hardware touched).
 """
 import argparse, hashlib, os, shutil, struct, subprocess, tempfile, zipfile
+from output_guard import create_owned_temp, cleanup_owned_temp
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UNPACK_DIR = os.environ.get("VIPERULT_UNPACK_DIR") or os.path.join(HERE, "viperult_unpack")
@@ -203,9 +204,9 @@ def build_sfx_exe(stub_bytes, res_path, out_exe):
                     info.external_attr = 0x20
                     with open(source, "rb") as member:
                         zf.writestr(info, member.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
-        tmp_exe = f"{out_exe}.{os.getpid()}.tmp"
+        tmp_exe, tmp_stream, tmp_identity = create_owned_temp(out_exe)
         try:
-            with open(tmp_exe, "xb") as out:
+            with tmp_stream as out:
                 out.write(stub_bytes)
                 with open(zpath, "rb") as zf_in:
                     shutil.copyfileobj(zf_in, out)
@@ -214,8 +215,7 @@ def build_sfx_exe(stub_bytes, res_path, out_exe):
             os.link(tmp_exe, out_exe)
             os.remove(tmp_exe)
         finally:
-            if os.path.exists(tmp_exe):
-                os.remove(tmp_exe)
+            cleanup_owned_temp(tmp_exe, tmp_identity)
     finally:
         if os.path.exists(zpath):
             os.remove(zpath)
